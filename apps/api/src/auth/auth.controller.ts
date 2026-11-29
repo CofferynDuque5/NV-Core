@@ -12,6 +12,7 @@ import { RegisterDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
 import { ChangePasswordDto, ForgotPasswordDto, ResetPasswordDto, UpdateProfileDto, VerifyEmailDto } from "./dto/password.dto";
 import type { AuthenticatedUser, LoginMeta } from "./auth.types";
+import { clientIp } from "../common/client-ip";
 
 const REFRESH_COOKIE = "nv_refresh";
 
@@ -49,8 +50,7 @@ export class AuthController {
 
   /** IP (behind cPanel/Passenger's proxy) and browser of a sign-in. */
   private meta(req: Request): LoginMeta {
-    const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim();
-    return { ip: forwarded || req.ip || null, userAgent: String(req.headers["user-agent"] ?? "") || null };
+    return { ip: clientIp(req) || null, userAgent: String(req.headers["user-agent"] ?? "") || null };
   }
 
   @Public()

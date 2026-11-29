@@ -182,7 +182,8 @@ export class AffiliatesService {
       this.prisma.affiliate.update({ where: { id: aff.id }, data: { clicks: { increment: 1 } } }),
       this.prisma.affiliateEvent.create({ data: { affiliateId: aff.id, type: "click" } }),
     ]);
-    return aff.destinationUrl || fallback;
+    // Only web addresses: anything else (javascript:, data:, //host) goes home.
+    return aff.destinationUrl && /^https?:\/\/[^\s/]/i.test(aff.destinationUrl) ? aff.destinationUrl : fallback;
   }
 }
 
