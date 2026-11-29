@@ -54,6 +54,7 @@ import {
   type TrialOrigin,
 } from "../../common/access/workspace-access.service";
 import type { AppConfig } from "../../config/configuration";
+import { clientIp } from "../../common/client-ip";
 
 export class CreateWorkspaceDto {
   @IsString() @MinLength(2) @MaxLength(60) name!: string;
@@ -84,11 +85,10 @@ export function trialOrigin(req: Request): Omit<TrialOrigin, "userId"> {
     const v = req.headers[name];
     return (Array.isArray(v) ? v[0] : v)?.trim() || undefined;
   };
-  const forwarded = header("x-forwarded-for")?.split(",")[0]?.trim();
   return {
     deviceId: header("x-nv-device"),
     fingerprint: header("x-nv-fp"),
-    ip: forwarded || req.ip || null,
+    ip: clientIp(req) || null,
   };
 }
 

@@ -29,6 +29,7 @@ import type {
 } from "./auth.types";
 import type { RegisterDto } from "./dto/register.dto";
 import type { LoginDto } from "./dto/login.dto";
+import { escapeHtml } from "../common/html";
 
 /** Full result (internal): includes the raw refresh token for the cookie. */
 export interface AuthResult {
@@ -110,7 +111,7 @@ export class AuthService {
       to: email,
       subject: "Verifica tu email · NV Marketing",
       html:
-        `<p>Hola ${name},</p><p>Confirma tu email para activar tu cuenta:</p>` +
+        `<p>Hola ${escapeHtml(name)},</p><p>Confirma tu email para activar tu cuenta:</p>` +
         `<p><a href="${url}">Verificar email</a></p>` +
         `<p>El enlace caduca en 24 horas.</p>`,
     });
@@ -139,7 +140,7 @@ export class AuthService {
       to: user.email,
       subject: "Restablece tu contraseña · NV Marketing",
       html:
-        `<p>Hola ${user.name},</p><p>Solicitaste restablecer tu contraseña:</p>` +
+        `<p>Hola ${escapeHtml(user.name)},</p><p>Solicitaste restablecer tu contraseña:</p>` +
         `<p><a href="${url}">Crear nueva contraseña</a></p>` +
         `<p>Si no fuiste tú, ignora este correo. El enlace caduca en 1 hora.</p>`,
     });
@@ -311,10 +312,10 @@ export class AuthService {
         subject: `Te invitaron a ${workspace?.name ?? workspaceSlug} en NV Marketing`,
         html:
           `<p>¡Hola!</p>` +
-          `<p>Te invitaron a colaborar como <strong>${role}</strong> en el workspace ` +
-          `<strong>${workspace?.name ?? workspaceSlug}</strong> de NV Marketing.</p>` +
-          `<p><a href="${url}">Crea tu cuenta para unirte</a>. Al registrarte con este ` +
-          `correo (${email}) entrarás automáticamente al workspace.</p>` +
+          `<p>Te invitaron a colaborar como <strong>${escapeHtml(role)}</strong> en el workspace ` +
+          `<strong>${escapeHtml(workspace?.name ?? workspaceSlug)}</strong> de NV Marketing.</p>` +
+          `<p><a href="${escapeHtml(url)}">Crea tu cuenta para unirte</a>. Al registrarte con este ` +
+          `correo (${escapeHtml(email)}) entrarás automáticamente al workspace.</p>` +
           `<p>La invitación caduca en 7 días.</p>`,
       });
       return { status: "invited" };
@@ -338,9 +339,9 @@ export class AuthService {
       to: user.email,
       subject: `Te añadieron a ${workspace?.name ?? workspaceSlug} en NV Marketing`,
       html:
-        `<p>Hola ${user.name ?? ""},</p>` +
-        `<p>Ahora eres <strong>${role}</strong> en el workspace ` +
-        `<strong>${workspace?.name ?? workspaceSlug}</strong> de NV Marketing.</p>` +
+        `<p>Hola ${escapeHtml(user.name)},</p>` +
+        `<p>Ahora eres <strong>${escapeHtml(role)}</strong> en el workspace ` +
+        `<strong>${escapeHtml(workspace?.name ?? workspaceSlug)}</strong> de NV Marketing.</p>` +
         `<p>Inicia sesión para empezar a colaborar.</p>`,
     });
 
