@@ -173,6 +173,8 @@ export interface Campaign {
   prices?: Record<string, string>;
   /** Add the brand links + NV Marketing credit to group messages. */
   addFooter?: boolean;
+  /** «@todos»: mention every member in the groups that allow it (visible @ list). */
+  mentionAll?: boolean;
   /** Category the team files it under; null = «Sin categoría». */
   category?: string | null;
   lastRunAt?: string | null;
@@ -326,6 +328,10 @@ export interface Group {
   lastOpenAt?: string | null;
   /** Usual closed window learned from when the group opens and closes. */
   lockWindow?: { from: string; until: string; nights: number; seen: number } | null;
+  /** Campaigns may mention every member here («@todos»). */
+  mentionAll?: boolean;
+  /** Last time a campaign mentioned everyone here. */
+  mentionAllAt?: string | null;
   /** Country set by the user (null → detected). */
   country?: string | null;
   /** Country in use (set or detected) and how it was found. */

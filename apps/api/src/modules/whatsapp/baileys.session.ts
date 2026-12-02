@@ -1,6 +1,7 @@
 import { Logger } from "@nestjs/common";
 
-import { includesMe, isAdminIn } from "./group-admin";
+import { withMentionList } from "@nv/domain";
+import { includesMe, isAdminIn, mentionTargets } from "./group-admin";
 import type { SessionManager } from "./session-manager";
 import {
   loadBaileys,
@@ -710,6 +711,7 @@ export class BaileysSession {
     remoteJid: string,
     text: string,
     attachment?: WhatsappAttachment | null,
+    mentions?: string[],
   ): Promise<{ id: string }> {
     if (!this.isConnected || !this.sock) {
       throw new Error("WhatsApp no está conectado en este workspace.");
@@ -739,6 +741,7 @@ export class BaileysSession {
           fileName: attachment.filename ?? "archivo",
           caption,
         };
+      if (mentions?.length) content.mentions = mentions;
       try {
         const result = await this.sock.sendMessage(jid, content);
         return { id: result?.key?.id ?? "" };
@@ -751,9 +754,30 @@ export class BaileysSession {
         throw new MediaSendError(`La imagen no se pudo enviar: ${msg}${hint}`);
       }
     }
-    content = { text };
+    content = mentions?.length ? { text, mentions } : { text };
     const result = await this.sock.sendMessage(jid, content);
     return { id: result?.key?.id ?? "" };
+  }
+
+  /**
+   * «@todos» (visible): the message goes with one «@number» per member, and
+   * WhatsApp notifies each of them. Our own number is left out. Members are
+   * read from WhatsApp right now; `max` caps how many get mentioned.
+   */
+  async sendMentioningAll(
+    remoteJid: string,
+    text: string,
+    attachment: WhatsappAttachment | null | undefined,
+    max: number,
+  ): Promise<{ id: string; mentioned: number }> {
+    if (!this.isConnected || !this.sock) throw new Error("WhatsApp no está conectado en este workspace.");
+    const jid = remoteJid.includes("@") ? remoteJid : `${remoteJid}@g.us`;
+    const meta = await this.sock.groupMetadata(jid);
+    const members = mentionTargets(meta?.participants, this.sock.user);
+    if (members.length > max) throw new Error(`El grupo tiene ${members.length} miembros; @todos se permite hasta ${max}.`);
+    const body = withMentionList(text, members.map((m) => m.user));
+    const res = await this.sendToGroup(jid, body, attachment, members.map((m) => m.jid));
+    return { ...res, mentioned: members.length };
   }
 
   /**

@@ -18,3 +18,4 @@ export * from "./activity";
 export * from "./contact-fields";
 export * from "./send-hours";
 export * from "./group-lock";
+export * from "./mention-all";

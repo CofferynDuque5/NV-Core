@@ -43,3 +43,26 @@ export function includesMe(participants: unknown, own: { id?: string | null; lid
     }),
   );
 }
+
+/**
+ * Everyone to mention for «@todos»: one entry per member (its JID and the
+ * «number» shown after the @), our own account left out, no repeats.
+ */
+export function mentionTargets(
+  participants: unknown,
+  own: { id?: string | null; lid?: string | null } | null | undefined,
+): { jid: string; user: string }[] {
+  if (!Array.isArray(participants)) return [];
+  const mine = new Set([jidUser(own?.id), jidUser(own?.lid)].filter((v): v is string => !!v));
+  const seen = new Set<string>();
+  const out: { jid: string; user: string }[] = [];
+  for (const p of participants as Participant[]) {
+    const jid = typeof p?.id === "string" ? p.id : null;
+    const user = jidUser(jid);
+    if (!jid || !user || seen.has(user)) continue;
+    if (mine.has(user) || [p.lid, p.phoneNumber, p.jid].some((j) => mine.has(jidUser(j) ?? ""))) continue;
+    seen.add(user);
+    out.push({ jid, user });
+  }
+  return out;
+}

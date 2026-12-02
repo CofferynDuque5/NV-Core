@@ -6,6 +6,8 @@ import {
   GROUP_COUNTRIES,
   campaignFooter,
   groupPostingProblems,
+  mentionAllBlocker,
+  messageMentionsAll,
   isValidPrice,
   priceForGroup,
   usesPriceVar,
@@ -147,6 +149,7 @@ export function CampaignFormDialog({
   const [attachments, setAttachments] = React.useState<CampaignAttachment[]>([]);
   const [prices, setPrices] = React.useState<Record<string, string>>({});
   const [addFooter, setAddFooter] = React.useState(true);
+  const [mentionAll, setMentionAll] = React.useState(false);
   // «Ver como»: preview the message as a group of this country sees it ("" = auto).
   const [previewCountry, setPreviewCountry] = React.useState<string | null>(null);
   const [waLines, setWaLines] = React.useState<number[]>([]);
@@ -190,6 +193,7 @@ export function CampaignFormDialog({
     setAttachments(campaign?.attachments ?? draft?.attachments ?? []);
     setPrices(campaign?.prices ?? draft?.prices ?? {});
     setAddFooter(campaign?.addFooter ?? true);
+    setMentionAll(campaign?.mentionAll ?? false);
     setWaLines(campaign?.waLines ?? []);
     setTgLines(campaign?.tgLines ?? []);
     setItems(campaign?.items ?? []);
@@ -339,6 +343,7 @@ export function CampaignFormDialog({
       rotateAttachments,
       prices: Object.fromEntries(Object.entries(prices).filter(([, v]) => v.trim())),
       addFooter,
+      mentionAll,
       waLines,
       tgLines,
       batchSize: batchSize.trim() ? Number(batchSize) : null,
@@ -1101,6 +1106,15 @@ export function CampaignFormDialog({
               </div>
             ) : null}
 
+            {hasWaGroup ? (
+              <MentionAllField
+                checked={mentionAll || messageMentionsAll(message)}
+                fromText={!mentionAll && messageMentionsAll(message)}
+                onChange={setMentionAll}
+                groups={selectedGroups}
+              />
+            ) : null}
+
             {selectedGroups.length > 0 ? (
               <div className="space-y-1.5">
                 <Label>Pie del mensaje</Label>
@@ -1340,5 +1354,62 @@ export function CampaignFormDialog({
         </div>
       </div>
     </FormDialog>
+  );
+}
+
+/**
+ * «@todos» for this campaign: which of the chosen WhatsApp groups get the
+ * visible mention of every member, how many people that notifies, and the risk.
+ */
+function MentionAllField({
+  checked,
+  fromText,
+  onChange,
+  groups,
+}: {
+  checked: boolean;
+  fromText: boolean;
+  onChange: (v: boolean) => void;
+  groups: { name: string; channel: string; kind?: string; members: number; mentionAll?: boolean }[];
+}) {
+  const wa = groups.filter((g) => g.channel === "wa");
+  const ok = wa.filter((g) => g.mentionAll && !mentionAllBlocker(g));
+  const people = ok.reduce((n, g) => n + (g.members || 0), 0);
+  return (
+    <div className="space-y-1.5" data-testid="mention-all-field">
+      <Label>Mencionar a todos (@todos)</Label>
+      <label className="border-line-soft bg-panel-raised flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={fromText}
+          onChange={(e) => onChange(e.target.checked)}
+          className="border-line-strong accent-brand mt-0.5 size-4 rounded"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="text-ink block text-sm">
+            Etiquetar a cada miembro en los grupos que lo tienen activado
+          </span>
+          <span className="text-ink-faint block text-[11px]">
+            La lista de @ se ve en el mensaje (no hay mención oculta). Solo en grupos donde activaste
+            «@todos», de hasta 256 miembros y una vez al día por grupo. Escribe @todos en el texto
+            para elegir dónde va la lista.
+          </span>
+          {fromText ? (
+            <span className="text-ink-faint block text-[11px]">Activado porque el mensaje tiene «@todos».</span>
+          ) : null}
+          {checked ? (
+            <span
+              className={cn("mt-1 block text-[11px]", ok.length ? "text-state-warning" : "text-ink-muted")}
+              data-testid="mention-all-summary"
+            >
+              {ok.length
+                ? `Avisará a unas ${people} personas en ${ok.length} de ${wa.length} ${wa.length === 1 ? "grupo" : "grupos"}. Etiquetar a todos con publicidad puede hacer que te reporten o te saquen del grupo; úsalo solo donde el grupo lo acepta.`
+                : "Ninguno de los grupos elegidos tiene @todos activado: actívalo en Grupos → Configurar."}
+            </span>
+          ) : null}
+        </span>
+      </label>
+    </div>
   );
 }

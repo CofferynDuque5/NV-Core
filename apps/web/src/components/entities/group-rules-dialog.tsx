@@ -9,6 +9,7 @@ import {
   isTimedLock,
   lockedForUs,
   lockWindowLabel,
+  mentionAllBlocker,
   type Group,
   type GroupRulesCheck,
 } from "@nv/domain";
@@ -99,6 +100,7 @@ export function GroupRulesDialog({ group, onOpenChange }: { group: Group | null;
   const [requiresPrice, setRequiresPrice] = React.useState(false);
   const [requiresImage, setRequiresImage] = React.useState(false);
   const [forbidsAds, setForbidsAds] = React.useState(false);
+  const [mentionAll, setMentionAll] = React.useState(false);
   const [rules, setRules] = React.useState("");
   const [tags, setTags] = React.useState("");
   const [sendFrom, setSendFrom] = React.useState("");
@@ -114,6 +116,7 @@ export function GroupRulesDialog({ group, onOpenChange }: { group: Group | null;
     setRequiresPrice(!!g.requiresPrice);
     setRequiresImage(!!g.requiresImage);
     setForbidsAds(!!g.forbidsAds);
+    setMentionAll(!!g.mentionAll);
     setRules(g.description ?? "");
     setTags((g.tags ?? []).join(", "));
     setSendFrom(g.sendFrom ?? "");
@@ -153,6 +156,7 @@ export function GroupRulesDialog({ group, onOpenChange }: { group: Group | null;
           requiresPrice,
           requiresImage,
           forbidsAds,
+          ...(mentionAll !== !!group.mentionAll ? { mentionAll } : {}),
           tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
           sendFrom: sendFrom || null,
           sendUntil: sendUntil || null,
@@ -274,6 +278,22 @@ export function GroupRulesDialog({ group, onOpenChange }: { group: Group | null;
         <Toggle id="gr-image" label="Exige foto" hint="Solo se envía si la campaña lleva imagen." checked={requiresImage} onChange={setRequiresImage} />
         <Toggle id="gr-ads" label="Prohíbe publicidad" hint="No se envía ninguna campaña." checked={forbidsAds} onChange={setForbidsAds} />
       </div>
+
+      {group.channel === "wa" ? (
+        mentionAllBlocker(group) ? (
+          <p className="rounded-lg border border-line-soft p-3 text-xs text-ink-muted" data-testid="mention-all-blocked">
+            {mentionAllBlocker(group)}
+          </p>
+        ) : (
+          <Toggle
+            id="gr-mention"
+            label="Permitir @todos (mencionar a todos)"
+            hint={`Las campañas con @todos etiquetan a cada miembro, a la vista, una vez al día. Actívalo solo si el grupo lo acepta: etiquetar a todos con publicidad puede hacer que te reporten o te saquen.${group.meAdmin ? "" : " Tu número no es administrador aquí."}`}
+            checked={mentionAll}
+            onChange={setMentionAll}
+          />
+        )
+      ) : null}
 
       <div className="space-y-1.5">
         <Label htmlFor="gr-rules">Reglas del grupo</Label>
