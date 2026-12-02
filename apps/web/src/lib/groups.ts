@@ -1,4 +1,10 @@
-import { GROUP_COUNTRIES, groupPostingProblems, type Group } from "@nv/domain";
+import {
+  GROUP_COUNTRIES,
+  groupPostingProblems,
+  isTimedLock,
+  lockedForUs,
+  type Group,
+} from "@nv/domain";
 
 /**
  * Pure helpers for the Grupos screen and the campaign group picker.
@@ -54,7 +60,12 @@ export function requirementLabels(g: Group): string[] {
   const out: string[] = [];
   if (g.requiresPrice) out.push("Exige precio");
   if (g.requiresImage) out.push("Exige foto");
-  if (g.onlyAdmins) out.push("Solo admins");
+  if (g.onlyAdmins) {
+    // Our number is admin: it writes anyway. Closed only at times: campaigns wait.
+    if (!lockedForUs(g)) out.push("Eres admin");
+    else out.push(isTimedLock(g) ? "Cerrado ahora" : "Solo admins");
+  }
+  if (g.lockWindow) out.push(`Se cierra ${g.lockWindow.from}–${g.lockWindow.until}`);
   if (g.forbidsAds) out.push("Prohíbe publicidad");
   return out;
 }

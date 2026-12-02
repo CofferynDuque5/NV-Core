@@ -5,10 +5,15 @@ import {
   GROUP_CATEGORIES,
   GROUP_COUNTRIES,
   GROUP_COUNTRY_IDS,
+  hoursAvoidingLock,
+  isTimedLock,
+  lockedForUs,
+  lockWindowLabel,
   type Group,
   type GroupRulesCheck,
 } from "@nv/domain";
 
+import { useSendSettings } from "@/hooks/use-domain-data";
 import { useCheckGroupRules, useUpdateGroup } from "@/hooks/use-domain-mutations";
 import { countryLine } from "@/lib/groups";
 import { FormDialog, errorMessage } from "./form-dialog";
@@ -33,6 +38,53 @@ function Toggle({ id, label, hint, checked, onChange }: { id: string; label: str
 }
 
 /**
+ * What the panel has seen about the group closing («solo administradores»):
+ * closed now, the usual closed window it learned, and a button that fills the
+ * group's hours so campaigns avoid it.
+ */
+function GroupLockNote({
+  group,
+  brand,
+  onUse,
+}: {
+  group: Group;
+  brand: { from: string; until: string } | null;
+  onUse: (h: { from: string; until: string }) => void;
+}) {
+  const w = group.lockWindow ?? null;
+  const suggestion = w ? hoursAvoidingLock(w, brand) : null;
+  const closed = lockedForUs(group);
+  if (!w && !group.onlyAdmins) return null;
+  return (
+    <div className="space-y-1.5 rounded-lg border border-state-warning/40 bg-state-warning/5 p-2.5 text-xs" data-testid="group-lock-note">
+      {group.onlyAdmins && !closed ? (
+        <p className="text-ink">Solo los administradores pueden escribir ahora, y tu número es administrador: las campañas salen igual.</p>
+      ) : closed && isTimedLock(group) ? (
+        <p className="text-ink">
+          Cerrado ahora por sus administradores. Las campañas esperan a que vuelva a abrir; no se marcan como fallidas.
+        </p>
+      ) : closed ? (
+        <p className="text-ink">
+          Solo los administradores pueden escribir y no lo hemos visto abierto en los últimos días: las campañas no van aquí.
+        </p>
+      ) : null}
+      {w ? (
+        <p className="text-ink-muted">
+          {lockWindowLabel(w)}. Lo aprendimos de cuándo se cierra y se abre el grupo.
+        </p>
+      ) : group.onlyAdmins ? (
+        <p className="text-ink-muted">Cuando lo veamos cerrarse y abrirse unas noches, te diremos su horario.</p>
+      ) : null}
+      {suggestion ? (
+        <Button type="button" size="sm" variant="secondary" onClick={() => onUse(suggestion)}>
+          Usar {suggestion.from}–{suggestion.until} como horario de este grupo
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * One group's posting settings: kept out or not, what kind of group it is,
  * its country (prices go in its currency) and what its rules ask for — with
  * «Revisar reglas» reading the rules again.
@@ -40,6 +92,7 @@ function Toggle({ id, label, hint, checked, onChange }: { id: string; label: str
 export function GroupRulesDialog({ group, onOpenChange }: { group: Group | null; onOpenChange: (v: boolean) => void }) {
   const update = useUpdateGroup();
   const check = useCheckGroupRules();
+  const brand = useSendSettings();
   const [excluded, setExcluded] = React.useState(false);
   const [category, setCategory] = React.useState("");
   const [country, setCountry] = React.useState("");
@@ -202,6 +255,18 @@ export function GroupRulesDialog({ group, onOpenChange }: { group: Group | null;
           Vacío = usa el horario y el máximo de la marca («Horario de envío» en Grupos). Fuera de su horario, el grupo
           recibe la campaña cuando se abre su hora.
         </p>
+        <GroupLockNote
+          group={group}
+          brand={
+            brand.data?.sendFrom && brand.data?.sendUntil
+              ? { from: brand.data.sendFrom, until: brand.data.sendUntil }
+              : null
+          }
+          onUse={(h) => {
+            setSendFrom(h.from);
+            setSendUntil(h.until);
+          }}
+        />
       </fieldset>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">

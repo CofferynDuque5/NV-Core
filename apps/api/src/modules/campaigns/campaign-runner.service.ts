@@ -52,6 +52,16 @@ import {
   type SendSettings,
 } from "@nv/domain";
 import { zonedMidnight } from "../reports/weekly-report";
+import {
+  asLockWindow,
+  isTimedLock,
+  lockedForUs,
+  lockWindowLabel,
+  minutesUntilLockOpens,
+  type LockWindow,
+} from "@nv/domain";
+import { WhatsappService } from "../whatsapp/whatsapp.service";
+import type { GroupLockState } from "../whatsapp/group-lock";
 import { describeSendPace } from "./pacing";
 
 const TICK_MS = 30_000;
@@ -198,6 +208,8 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditLogger,
     private readonly notifications: NotificationsService,
     @Optional() private readonly access?: WorkspaceAccessService,
+    /** Reads whether a WhatsApp group is closed («solo administradores») right before sending. */
+    @Optional() private readonly whatsapp?: WhatsappService,
   ) {
     this.pacing = resolvePacing(process.env);
     // Retry policy for transient/rate-limited sends (exponential backoff).
@@ -989,6 +1001,18 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
     const rules = await this.sendSettings(workspaceSlug);
     const tz = varOpts.timeZone;
     const deferred: { id: string; name: string; wait: number; hours: string }[] = [];
+    // Groups closed by their admins right now («solo administradores»): they
+    // wait until the group reopens instead of failing.
+    const closedWait: { id: string; name: string; wait: number; window: LockWindow | null }[] = [];
+    /** Live «is it closed for us» for a WhatsApp group (null = unknown: not connected or no answer). */
+    const lockNow = async (g: { remoteJid: string | null; channel: string }, fresh = false): Promise<GroupLockState | null> => {
+      if (g.channel === "tg" || !g.remoteJid || !this.whatsapp) return null;
+      return this.whatsapp.checkGroupLock(workspaceSlug, g.remoteJid, fresh).catch(() => null);
+    };
+    const waitForReopen = (g: { id: string; name: string }, lock: { lockWindow?: unknown }) => {
+      const window = asLockWindow(lock.lockWindow);
+      closedWait.push({ id: g.id, name: g.name, wait: minutesUntilLockOpens(wallClock(new Date(), tz).minutes, window), window });
+    };
     // Per-campaign batches: N groups, then a pause of M minutes.
     const batchSize = campaign.batchSize && campaign.batchSize > 0 ? campaign.batchSize : 0;
     const pacing = batchSize ? { ...this.pacing, batchSize: 0 } : this.pacing;
@@ -1069,6 +1093,16 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
           sent += 1;
           continue;
         }
+      }
+      // Closed by its admins right now? Ask WhatsApp just before sending. A group
+      // that opens at times waits for it; one closed for good is left out.
+      const live = await lockNow(group);
+      const lock = { ...group, ...(live ?? {}) };
+      if (lockedForUs(lock)) {
+        if (isTimedLock(lock)) waitForReopen(group, lock);
+        else omitted.push({ name: group.name, reason: "Solo los administradores pueden escribir." });
+        sent += 1;
+        continue;
       }
       // Latido: demuestra que esta ejecución sigue viva y publica el progreso.
       // Si otro proceso tomó la ejecución (count=0), esta se detiene: nunca dos
@@ -1196,6 +1230,19 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
         sent += 1;
         continue;
       }
+      /**
+       * A send WhatsApp refused may be a group its admins just closed: ask again
+       * (no cache). If so, nothing went out — drop the in-flight mark (so the
+       * retry can claim the group) and wait for the group to reopen.
+       */
+      const refusedAsClosed = async (): Promise<boolean> => {
+        const now = await lockNow(group, true);
+        if (!now || !lockedForUs(now)) return false;
+        await this.prisma.sendLog.delete({ where: { id: marker.id } }).catch(() => undefined);
+        if (isTimedLock(now)) waitForReopen(group, now);
+        else omitted.push({ name: group.name, reason: "Solo los administradores pueden escribir." });
+        return true;
+      };
       const notes: string[] = [];
       let firstId: string | undefined;
       let failed: string | null = null;
@@ -1220,11 +1267,19 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
           }
         }
         if (failed && NO_ANSWER.test(failed)) stalled.add(lineKey);
+        if (failed && firstId === undefined && (await refusedAsClosed())) {
+          sent += 1;
+          continue;
+        }
         if (failed && firstId === undefined) results.push(await finish(false, failed));
         else if (failed) results.push(await finish(false, [failed, ...notes].join(" · "), firstId));
         else results.push(await finish(true, notes.length ? notes.join(" · ") : null, firstId));
       } catch (err) {
         if (NO_ANSWER.test((err as Error).message)) stalled.add(lineKey);
+        if (firstId === undefined && (await refusedAsClosed())) {
+          sent += 1;
+          continue;
+        }
         results.push(await finish(false, (err as Error).message));
       }
       sent += 1;
@@ -1256,6 +1311,23 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
           type: "info",
           title: `Campaña «${campaign.name}»: ${deferred.length} ${deferred.length === 1 ? "grupo espera" : "grupos esperan"} su horario`,
           meta: `Se ${deferred.length === 1 ? "envía" : "envían"} a partir de las ${hhmm} (horario permitido: ${deferred[0]!.hours}). ${names}${deferred.length > 3 ? ` y ${deferred.length - 3} más` : ""}.`,
+        })
+        .catch(() => undefined);
+    }
+
+    // Groups closed by their admins: tried again when they usually reopen.
+    if (closedWait.length > 0) {
+      const wait = Math.min(...closedWait.map((d) => d.wait));
+      const at = new Date(Math.floor(Date.now() / 60_000) * 60_000 + wait * 60_000);
+      await this.savePending(campaignId, closedWait.map((d) => d.id), at);
+      const hhmm = new Intl.DateTimeFormat("es", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+      const names = closedWait.slice(0, 3).map((d) => `«${d.name}»`).join(", ");
+      const known = closedWait.find((d) => d.window)?.window;
+      await this.notifications
+        .create(workspaceSlug, {
+          type: "info",
+          title: `Campaña «${campaign.name}»: ${closedWait.length} ${closedWait.length === 1 ? "grupo está cerrado" : "grupos están cerrados"} por sus administradores`,
+          meta: `Solo los administradores pueden escribir ahora. Se vuelve a intentar a las ${hhmm}. ${names}${closedWait.length > 3 ? ` y ${closedWait.length - 3} más` : ""}.${known ? ` ${lockWindowLabel(known)}.` : ""}`,
         })
         .catch(() => undefined);
     }

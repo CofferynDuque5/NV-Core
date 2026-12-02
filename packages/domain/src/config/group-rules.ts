@@ -1,3 +1,4 @@
+import { isPermanentLock } from "./group-lock";
 /**
  * Rules for posting a campaign in a group: which country (and so which
  * currency) a group is in, what its own rules ask for, which groups are kept
@@ -266,6 +267,11 @@ export interface GroupPostingInfo {
   description?: string | null;
   remoteJid?: string | null;
   ownerJid?: string | null;
+  /** The brand's number is an admin (it can write when the group is closed). */
+  meAdmin?: boolean;
+  /** Last time the group was seen open; with a learned window it marks a group that closes only at times. */
+  lastOpenAt?: string | Date | null;
+  lockWindow?: unknown;
 }
 
 export interface CampaignPostingInfo {
@@ -292,7 +298,9 @@ export function groupPostingProblems(g: GroupPostingInfo, c: CampaignPostingInfo
   if (g.excluded) out.push("Apartado: nunca se publica aquí.");
   const cat = GROUP_CATEGORIES.find((x) => x.id === g.category);
   if (cat?.neverPost) out.push(`Es un grupo de «${cat.label}»: no se publica publicidad.`);
-  if (g.onlyAdmins) out.push("Solo los administradores pueden escribir.");
+  // A group closed only at times (seen open lately, or with a learned closed
+  // window) is not a problem: the campaign waits until it reopens.
+  if (isPermanentLock(g)) out.push("Solo los administradores pueden escribir.");
   if (g.forbidsAds) out.push("Sus reglas prohíben publicidad.");
   if (g.requiresImage && !c.hasImage) out.push("Exige publicar con foto y la campaña no tiene imagen.");
   if (g.requiresPrice || c.usesPrice) {

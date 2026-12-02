@@ -45,6 +45,8 @@ export interface WhatsappGroup {
   onlyAdmins?: boolean;
   /** Creator's WhatsApp id. */
   ownerJid?: string | null;
+  /** Our number is an admin of the group (it can write while it is closed). */
+  meAdmin?: boolean;
 }
 
 /** Media descriptor for a WhatsApp send (delivered by public URL). */
@@ -92,6 +94,8 @@ export interface SessionEvents {
   onInbound(workspaceSlug: string, msg: SessionChatMessage): void;
   /** Someone (not us) wrote in a group: only the time is used, for «grupos sin actividad». */
   onGroupActivity?(workspaceSlug: string, groupJid: string, at: Date): void;
+  /** A group was opened/closed («solo administradores») or our number was made/removed as admin. */
+  onGroupLock?(workspaceSlug: string, groupJid: string, seen: { closed?: boolean; meAdmin?: boolean }): void;
   /** Names from the WhatsApp contact list, to replace bare numbers in the Inbox. */
   onContactNames?(workspaceSlug: string, names: { handle: string; name: string; saved?: boolean }[]): void;
   /** A connection problem worth alerting the user about (disconnect, gave up…). */
