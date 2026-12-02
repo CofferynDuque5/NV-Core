@@ -20,3 +20,26 @@ describe("grupo: ¿mi número es administrador?", () => {
     expect(includesMe(["5800000@s.whatsapp.net"], me)).toBe(false);
   });
 });
+
+describe("@todos: a quién se menciona", () => {
+  const me = { id: "584121234567:12@s.whatsapp.net", lid: "99887766@lid" };
+  it("todos los miembros menos mi número, sin repetir", async () => {
+    const { mentionTargets } = await import("./group-admin");
+    const out = mentionTargets(
+      [
+        { id: "584121234567@s.whatsapp.net" },
+        { id: "11112222@lid", phoneNumber: "584121234567@s.whatsapp.net" },
+        { id: "5841400001@s.whatsapp.net", admin: "admin" },
+        { id: "5841400001:3@s.whatsapp.net" },
+        { id: "55554444@lid" },
+        { id: null },
+      ],
+      me,
+    );
+    expect(out).toEqual([
+      { jid: "5841400001@s.whatsapp.net", user: "5841400001" },
+      { jid: "55554444@lid", user: "55554444" },
+    ]);
+    expect(mentionTargets(undefined, me)).toEqual([]);
+  });
+});

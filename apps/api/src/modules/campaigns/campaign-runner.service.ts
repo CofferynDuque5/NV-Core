@@ -53,6 +53,10 @@ import {
 } from "@nv/domain";
 import { zonedMidnight } from "../reports/weekly-report";
 import {
+  MENTION_ALL_MAX_MEMBERS,
+  mentionAllApplies,
+  messageMentionsAll,
+  withoutMentionToken,
   asLockWindow,
   isTimedLock,
   lockedForUs,
@@ -1004,6 +1008,12 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
     // Groups closed by their admins right now («solo administradores»): they
     // wait until the group reopens instead of failing.
     const closedWait: { id: string; name: string; wait: number; window: LockWindow | null }[] = [];
+    // «@todos»: the campaign asks to mention every member (switch or «@todos» in the text).
+    const wantsMentionAll = campaign.mentionAll === true || messageMentionsAll(campaign.message);
+    const mentionExtraMs = Math.max(0, Number(process.env.MENTION_ALL_EXTRA_MS ?? 20_000));
+    // Groups where «@todos» did not go, with the reason, for the end-of-run notice.
+    const mentionSkipped: { name: string; reason: string }[] = [];
+    let mentionedGroups = 0;
     /** Live «is it closed for us» for a WhatsApp group (null = unknown: not connected or no answer). */
     const lockNow = async (g: { remoteJid: string | null; channel: string }, fresh = false): Promise<GroupLockState | null> => {
       if (g.channel === "tg" || !g.remoteJid || !this.whatsapp) return null;
@@ -1148,15 +1158,23 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
         precio: priceForGroup(group, prices),
         ...(await this.groupVars(group.id)),
       };
-      const rendered = renderTemplate(campaign.message, vars);
+      // «@todos» only where the group allows it, once a day; elsewhere the token is dropped.
+      const mention =
+        ch === "wa" && !!group.remoteJid && !!this.whatsapp
+          ? mentionAllApplies(group, wantsMentionAll, wallClock(new Date(), tz).day, (d) => wallClock(d, tz).day)
+          : { apply: false, reason: wantsMentionAll ? "@todos solo funciona en grupos de WhatsApp" : null };
+      if (wantsMentionAll && !mention.apply && mention.reason) mentionSkipped.push({ name: group.name, reason: mention.reason });
+      let mentionedHere = false;
+      const renderedRaw = renderTemplate(campaign.message, vars);
+      const rendered = mention.apply ? renderedRaw : withoutMentionToken(renderedRaw);
       const hasMain = rendered.trim().length > 0 || !!waAttachment;
       // The footer goes once, on the last message the group gets.
       const mainText = footer && items.length === 0 ? withFooter(rendered, footer) : rendered;
       const itemTexts = items.map((it, i) => {
-        const t = renderTemplate(it.text, {
+        const t = withoutMentionToken(renderTemplate(it.text, {
           ...vars,
           precio: priceForGroup(group, it.prices && Object.keys(it.prices).length ? it.prices : prices),
-        });
+        }));
         return footer && i === items.length - 1 ? withFooter(t, footer) : t;
       });
       const text = hasMain ? mainText : (itemTexts[0] ?? mainText);
@@ -1196,12 +1214,35 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
       };
       const lineKey = ch === "tg" ? `tg:${group.tgLine ?? 1}` : `wa:${group.waLine ?? 1}`;
       /** One message (text, or image with caption) to this group. */
-      const deliver = async (body: string, attachment: MediaAttachment | null) => {
+      const deliver = async (body: string, attachment: MediaAttachment | null, withMention = false) => {
         let note: string | null = null;
         // Anti-ban across campaigns: one message at a time per number/account.
         const wait = reserveAccountTurn(`${workspaceSlug}:${lineKey}`, this.pacing.minMs);
         if (wait > 0) await sleep(wait);
         const label = provider === "telegram" ? "Telegram" : "WhatsApp";
+        if (withMention && this.whatsapp && group.remoteJid) {
+          try {
+            const r = await sendWithLimit(
+              this.whatsapp.sendMentioningAll(workspaceSlug, group.remoteJid, body, attachment, MENTION_ALL_MAX_MEMBERS),
+              label,
+            );
+            await this.prisma.group.update({ where: { id: group.id }, data: { mentionAllAt: new Date() } }).catch(() => undefined);
+            mentionedGroups += 1;
+            mentionedHere = true;
+            return { id: r.id, note: `@todos: se mencionó a ${r.mentioned} ${r.mentioned === 1 ? "miembro" : "miembros"}` };
+          } catch (err) {
+            // Closed right now: the normal path decides (it waits for the group).
+            const closed = await lockNow(group, true);
+            if (closed && lockedForUs(closed)) throw err;
+            // Anything else: @todos is switched off in this group and the
+            // message goes without it, so the campaign still reaches the group.
+            const why = (err as Error).message;
+            await this.prisma.group.update({ where: { id: group.id }, data: { mentionAll: false } }).catch(() => undefined);
+            mentionSkipped.push({ name: group.name, reason: `@todos falló y se desactivó en este grupo (${why})` });
+            note = `@todos no salió y se desactivó en este grupo: ${why}. Se envió sin mencionar.`;
+            body = withoutMentionToken(body);
+          }
+        }
         const res = await this.withRetry(async () => {
           if (!attachment)
             return sendWithLimit(this.providers.sendMessage(workspaceSlug, provider, { to, body }), label);
@@ -1248,7 +1289,7 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
       let failed: string | null = null;
       try {
         if (hasMain) {
-          const r = await deliver(mainText, waAttachment);
+          const r = await deliver(mainText, waAttachment, mention.apply);
           firstId = r.id;
           if (r.note) notes.push(r.note);
         }
@@ -1295,7 +1336,7 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
             break;
           }
           if (r === "lost") return { status: "skipped", reason: "otra ejecución tomó el relevo." };
-        } else await sleep(pacingDelay(sent, pacing));
+        } else await sleep(pacingDelay(sent, pacing) + (mentionedHere ? mentionExtraMs : 0));
       }
     }
 
@@ -1311,6 +1352,20 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
           type: "info",
           title: `Campaña «${campaign.name}»: ${deferred.length} ${deferred.length === 1 ? "grupo espera" : "grupos esperan"} su horario`,
           meta: `Se ${deferred.length === 1 ? "envía" : "envían"} a partir de las ${hhmm} (horario permitido: ${deferred[0]!.hours}). ${names}${deferred.length > 3 ? ` y ${deferred.length - 3} más` : ""}.`,
+        })
+        .catch(() => undefined);
+    }
+
+    // «@todos»: where it went and where it did not (and why).
+    if (wantsMentionAll && (mentionedGroups > 0 || mentionSkipped.length > 0)) {
+      const skipped = mentionSkipped.slice(0, 3).map((m) => `«${m.name}»: ${m.reason}`).join("; ");
+      await this.notifications
+        .create(workspaceSlug, {
+          type: mentionSkipped.some((m) => m.reason.includes("falló")) ? "warning" : "info",
+          title: `Campaña «${campaign.name}»: @todos en ${mentionedGroups} ${mentionedGroups === 1 ? "grupo" : "grupos"}`,
+          meta: mentionSkipped.length
+            ? `Sin @todos en ${mentionSkipped.length} ${mentionSkipped.length === 1 ? "grupo" : "grupos"} (el mensaje salió igual). ${skipped}${mentionSkipped.length > 3 ? ` y ${mentionSkipped.length - 3} más` : ""}.`
+            : "Se mencionó a todos los miembros en cada grupo que lo tiene activado.",
         })
         .catch(() => undefined);
     }

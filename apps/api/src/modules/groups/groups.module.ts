@@ -29,6 +29,7 @@ import {
   type GroupRulesCheck,
   type SendConfirmMode,
   type SendSettings,
+  mentionAllBlocker,
 } from "@nv/domain";
 import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, Min, MinLength, ValidateIf } from "class-validator";
 
@@ -104,6 +105,8 @@ export class UpdateGroupDto {
   @IsOptional() @ValidateIf((_o, v) => v !== null) @Matches(HHMM, { message: "La hora debe ser HH:MM." }) sendFrom?: string | null;
   @IsOptional() @ValidateIf((_o, v) => v !== null) @Matches(HHMM, { message: "La hora debe ser HH:MM." }) sendUntil?: string | null;
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(1) @Max(50) maxPerDay?: number | null;
+  // «@todos»: campaigns may mention every member (visible). Off by default.
+  @IsOptional() @IsBoolean() mentionAll?: boolean;
 }
 
 export class SendSettingsDto {
@@ -195,8 +198,15 @@ export class GroupsService {
     if (dto.sendFrom !== undefined || dto.sendUntil !== undefined) {
       pairHours(dto.sendFrom ?? (dto.sendFrom === undefined ? existing.sendFrom : null), dto.sendUntil ?? (dto.sendUntil === undefined ? existing.sendUntil : null));
     }
+    if (dto.mentionAll === true && !existing.mentionAll) {
+      const why = mentionAllBlocker({ ...existing, mentionAll: true });
+      if (why) throw new BadRequestException(why);
+    }
     const row = await this.prisma.group.update({ where: { id }, data: dto });
     await this.audit.record(workspaceId, actor, "group.update", id);
+    if (dto.mentionAll !== undefined && dto.mentionAll !== existing.mentionAll) {
+      await this.audit.record(workspaceId, actor, dto.mentionAll ? "group.mention_all.on" : "group.mention_all.off", id);
+    }
     return mapGroup(row);
   }
 

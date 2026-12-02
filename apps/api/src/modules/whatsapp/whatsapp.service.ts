@@ -644,6 +644,17 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
     return (await this.sessionFor(workspaceSlug, to)).sendMedia(to, text, attachment);
   }
 
+  /** «@todos» (visible): send to a group mentioning every member (see BaileysSession.sendMentioningAll). */
+  async sendMentioningAll(
+    workspaceSlug: string,
+    to: string,
+    text: string,
+    attachment: WhatsappAttachment | null | undefined,
+    max: number,
+  ): Promise<{ id: string; mentioned: number }> {
+    return (await this.sessionFor(workspaceSlug, to)).sendMentioningAll(to, text, attachment, max);
+  }
+
   /** Publish to the account's WhatsApp Status (Estados), from the main connected number. */
   async postStatus(
     workspaceSlug: string,

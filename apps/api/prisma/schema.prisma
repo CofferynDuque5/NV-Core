@@ -249,6 +249,10 @@ model Group {
   lastOpenAt     DateTime?
   /// Usual closed window learned from GroupLockEvent: { from, until, nights, seen } («HH:MM», brand zone).
   lockWindow     Json?
+  /// The user allows campaigns to mention every member here («@todos», visible). Off by default.
+  mentionAll     Boolean   @default(false)
+  /// Last time a campaign mentioned everyone here (at most once per day).
+  mentionAllAt   DateTime?
   createdAt      DateTime  @default(now())
 
   variables       GroupVariable[]
@@ -484,6 +488,8 @@ model Campaign {
   prices             Json           @default("{}")
   /// Append the brand's links and the NV Marketing credit to group messages.
   addFooter          Boolean        @default(true)
+  /// «@todos»: in groups that allow it, the message mentions every member (visible @ list).
+  mentionAll         Boolean        @default(false)
   /// Category the team files the campaign under («Halloween», «Streaming»…).
   category           String?
   createdAt          DateTime       @default(now())

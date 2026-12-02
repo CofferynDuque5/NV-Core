@@ -66,6 +66,7 @@ export function requirementLabels(g: Group): string[] {
     else out.push(isTimedLock(g) ? "Cerrado ahora" : "Solo admins");
   }
   if (g.lockWindow) out.push(`Se cierra ${g.lockWindow.from}–${g.lockWindow.until}`);
+  if (g.mentionAll) out.push("@todos");
   if (g.forbidsAds) out.push("Prohíbe publicidad");
   return out;
 }
