@@ -15,6 +15,7 @@ import { BaileysSession } from "./baileys.session";
 import { SessionManager } from "./session-manager";
 import { WhatsappGateway } from "./whatsapp.gateway";
 import { recordGroupActivity } from "../groups/group-activity";
+import { recordGroupLock, type GroupLockState, type LockObservation } from "./group-lock";
 import {
   loadBaileys,
   type SessionAlert,
@@ -72,6 +73,13 @@ export function groupRulesFromSync(g: WhatsappGroup) {
     whenFound,
     analysis: a,
   };
+}
+
+/** Sync fields without «solo administradores» (recorded separately, as a change). */
+function withoutLock<T extends { onlyAdmins?: boolean }>(always: T): Omit<T, "onlyAdmins"> {
+  const { onlyAdmins: _lock, ...rest } = always;
+  void _lock;
+  return rest;
 }
 
 /** Most WhatsApp numbers one brand can link at once. */
@@ -255,6 +263,28 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
     void recordGroupActivity(this.prisma, parseWaLineKey(key).workspaceSlug, "wa", groupJid, at).catch(() => undefined);
   }
 
+  /** A group opened/closed, or our number became/stopped being admin → remember it. */
+  onGroupLock(key: string, groupJid: string, seen: LockObservation): void {
+    void recordGroupLock(this.prisma, parseWaLineKey(key).workspaceSlug, groupJid, seen, "live").catch(() => undefined);
+  }
+
+  /**
+   * Is this group closed for our number right now? Asks WhatsApp (1-minute
+   * cache; `fresh` skips it), records what it saw and returns the group's
+   * lock fields. Null when the number is not connected or WhatsApp did not answer.
+   */
+  async checkGroupLock(workspaceSlug: string, remoteJid: string, fresh = false): Promise<GroupLockState | null> {
+    let session: BaileysSession;
+    try {
+      session = await this.sessionFor(workspaceSlug, remoteJid);
+    } catch {
+      return null;
+    }
+    const seen = await session.groupLockState(remoteJid, fresh).catch(() => null);
+    if (!seen) return null;
+    return recordGroupLock(this.prisma, workspaceSlug, remoteJid, seen, fresh ? "send" : "check");
+  }
+
   /** Contact names from WhatsApp → the Inbox replaces bare numbers with them. */
   onContactNames(key: string, names: { handle: string; name: string; saved?: boolean }[]): void {
     this.events.emit("session.contact-names", { workspaceSlug: parseWaLineKey(key).workspaceSlug, channel: "wa", names });
@@ -283,6 +313,7 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
       where: { workspaceSlug, remoteJid: { in: jids } },
       select: { remoteJid: true, waLine: true },
     });
+    const existing = new Set(known.map((g) => g.remoteJid));
     const ownerLine = new Map(known.map((g) => [g.remoteJid, g.waLine]));
     for (const g of groups) {
       // The description is where groups write their rules: read it on every
@@ -303,9 +334,21 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
           waLine,
           ...rules.always,
           ...rules.whenFound,
+          meAdmin: g.meAdmin === true,
+          lastOpenAt: g.onlyAdmins ? null : new Date(),
         },
-        update: { name: g.subject, members: g.size, synced: true, waLine, ...rules.always, ...rules.whenFound },
+        // «Solo administradores» goes through recordGroupLock below, so a change is logged.
+        update: { name: g.subject, members: g.size, synced: true, waLine, ...withoutLock(rules.always), ...rules.whenFound },
       });
+      if (existing.has(g.remoteJid)) {
+        await recordGroupLock(
+          this.prisma,
+          workspaceSlug,
+          g.remoteJid,
+          { closed: g.onlyAdmins === true, meAdmin: g.meAdmin === true },
+          "sync",
+        ).catch(() => undefined);
+      }
     }
     // Prune auto-imported WhatsApp groups this number is no longer in — e.g. after
     // linking a DIFFERENT WhatsApp, so campaigns stop targeting the old account's

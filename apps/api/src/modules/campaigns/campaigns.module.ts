@@ -67,6 +67,7 @@ import { RolesGuard } from "../../auth/guards/roles.guard";
 import { Roles } from "../../auth/decorators/roles.decorator";
 import { CurrentUser } from "../../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../../auth/auth.types";
+import { WhatsappModule } from "../whatsapp/whatsapp.module";
 import { ProvidersModule } from "../../providers/providers.module";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { CampaignRunner } from "./campaign-runner.service";
@@ -1015,7 +1016,7 @@ export class CampaignsController {
 }
 
 @Module({
-  imports: [ProvidersModule, NotificationsModule],
+  imports: [ProvidersModule, NotificationsModule, WhatsappModule],
   controllers: [CampaignsController],
   providers: [CampaignsService, CampaignRunner],
   exports: [CampaignRunner],

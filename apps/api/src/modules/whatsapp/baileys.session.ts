@@ -1,5 +1,6 @@
 import { Logger } from "@nestjs/common";
 
+import { includesMe, isAdminIn } from "./group-admin";
 import type { SessionManager } from "./session-manager";
 import {
   loadBaileys,
@@ -210,6 +211,10 @@ export class BaileysSession {
       });
       this.sock.ev.on("messages.upsert", (u: any) => void this.onIncomingMessages(u));
       this.sock.ev.on("connection.update", (u: any) => this.onConnectionUpdate(u));
+      // A group's admins switched «solo administradores» on/off (often on a schedule).
+      this.sock.ev.on("groups.update", (rows: any[]) => this.onGroupsUpdate(rows));
+      // Our number was made (or stopped being) an admin of a group.
+      this.sock.ev.on("group-participants.update", (u: any) => this.onParticipantsUpdate(u));
       this.note("Socket abierto; esperando QR o sesión…");
     } catch (err) {
       this.note(`No se pudo iniciar Baileys: ${(err as Error).message}`, "error");
@@ -642,9 +647,50 @@ export class BaileysSession {
         description: typeof g.desc === "string" ? g.desc : null,
         onlyAdmins: g.announce === true || g.isCommunityAnnounce === true,
         ownerJid: g.owner ? String(g.owner) : null,
+        meAdmin: isAdminIn(g.participants, this.sock?.user),
       });
     }
     return out;
+  }
+
+  /** «Solo administradores» changed in some groups → report each change. */
+  private onGroupsUpdate(rows: any[]): void {
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (!r?.id || typeof r.announce !== "boolean") continue;
+      this.lockCache.delete(String(r.id));
+      this.events.onGroupLock?.(this.workspaceSlug, String(r.id), { closed: r.announce });
+    }
+  }
+
+  /** Our number promoted/demoted in a group → report whether it is admin now. */
+  private onParticipantsUpdate(u: any): void {
+    if (!u?.id || (u.action !== "promote" && u.action !== "demote")) return;
+    if (!includesMe(u.participants, this.sock?.user)) return;
+    this.lockCache.delete(String(u.id));
+    this.events.onGroupLock?.(this.workspaceSlug, String(u.id), { meAdmin: u.action === "promote" });
+  }
+
+  /** Recent «is it closed / are we admin» answers per group (1 min), to avoid asking per send. */
+  private readonly lockCache = new Map<string, { at: number; closed: boolean; meAdmin: boolean }>();
+
+  /**
+   * Whether a group is closed («solo administradores») right now and whether
+   * our number is an admin there, read from WhatsApp. `fresh` skips the
+   * 1-minute cache (used after a send was refused).
+   */
+  async groupLockState(remoteJid: string, fresh = false): Promise<{ closed: boolean; meAdmin: boolean } | null> {
+    if (!this.isConnected || !this.sock?.groupMetadata) return null;
+    const jid = remoteJid.includes("@") ? remoteJid : `${remoteJid}@g.us`;
+    const hit = this.lockCache.get(jid);
+    if (!fresh && hit && Date.now() - hit.at < 60_000) return { closed: hit.closed, meAdmin: hit.meAdmin };
+    const meta = await this.sock.groupMetadata(jid).catch(() => null);
+    if (!meta) return null;
+    const state = {
+      closed: meta.announce === true || meta.isCommunityAnnounce === true,
+      meAdmin: isAdminIn(meta.participants, this.sock.user),
+    };
+    this.lockCache.set(jid, { at: Date.now(), ...state });
+    return state;
   }
 
   /** Send a text message. Throws if not connected. */

@@ -436,7 +436,9 @@ export function GruposContent({ showHeader = true }: { showHeader?: boolean }) {
                                       variant={
                                         r === "Prohíbe publicidad" || r === "Solo admins"
                                           ? "danger"
-                                          : "warning"
+                                          : r === "Eres admin"
+                                            ? "success"
+                                            : "warning"
                                       }
                                     >
                                       {r}

@@ -59,7 +59,7 @@ import type {
   AffiliateEvent,
   Template,
 } from "@nv/domain";
-import { detectGroupCountry } from "@nv/domain";
+import { asLockWindow, detectGroupCountry } from "@nv/domain";
 
 const iso = (d: Date | null | undefined): string | undefined => d?.toISOString();
 
@@ -128,6 +128,9 @@ export const mapGroup = (g: PGroup): Group => ({
   requiresImage: g.requiresImage,
   forbidsAds: g.forbidsAds,
   onlyAdmins: g.onlyAdmins,
+  meAdmin: g.meAdmin,
+  lastOpenAt: iso(g.lastOpenAt) ?? null,
+  lockWindow: asLockWindow(g.lockWindow),
   country: g.country,
   ownerJid: g.ownerJid,
   rulesCheckedAt: iso(g.rulesCheckedAt) ?? null,

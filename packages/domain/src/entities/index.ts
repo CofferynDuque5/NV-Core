@@ -320,6 +320,12 @@ export interface Group {
   /** Its rules ban ads; only admins can write. */
   forbidsAds?: boolean;
   onlyAdmins?: boolean;
+  /** The brand's number is an admin of the group (can write while it is closed). */
+  meAdmin?: boolean;
+  /** Last time the group was seen open (only admins = off). */
+  lastOpenAt?: string | null;
+  /** Usual closed window learned from when the group opens and closes. */
+  lockWindow?: { from: string; until: string; nights: number; seen: number } | null;
   /** Country set by the user (null → detected). */
   country?: string | null;
   /** Country in use (set or detected) and how it was found. */

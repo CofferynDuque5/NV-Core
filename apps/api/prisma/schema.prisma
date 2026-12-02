@@ -243,15 +243,41 @@ model Group {
   sendUntil      String?
   /// Most campaign messages this group may get per day; null = the brand's limit.
   maxPerDay      Int?
+  /// The brand's number is an admin of the group (it can write while «only admins» is on).
+  meAdmin        Boolean   @default(false)
+  /// Last time the group was seen open (only admins off). Seen open lately = closes only at times.
+  lastOpenAt     DateTime?
+  /// Usual closed window learned from GroupLockEvent: { from, until, nights, seen } («HH:MM», brand zone).
+  lockWindow     Json?
   createdAt      DateTime  @default(now())
 
   variables       GroupVariable[]
+  lockEvents      GroupLockEvent[]
   campaignTargets CampaignTarget[]
   sendLogs        SendLog[]
 
   @@unique([workspaceSlug, remoteJid])
   @@index([workspaceSlug])
   @@index([workspaceSlug, createdAt])
+}
+
+/**
+ * Each time a group was seen closing («solo administradores») or opening:
+ * live from WhatsApp, on a sync, before a send or when a send was refused.
+ * Used to learn the hours a group is usually closed. Kept 60 days.
+ */
+model GroupLockEvent {
+  id            String   @id @default(cuid())
+  workspaceSlug String
+  groupId       String
+  group         Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  closed        Boolean
+  /// live | sync | check | send
+  source        String
+  at            DateTime @default(now())
+
+  @@index([groupId, at])
+  @@index([workspaceSlug, at])
 }
 
 /**
