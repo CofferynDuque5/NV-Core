@@ -490,6 +490,8 @@ model Campaign {
   addFooter          Boolean        @default(true)
   /// «@todos»: in groups that allow it, the message mentions every member (visible @ list).
   mentionAll         Boolean        @default(false)
+  /// «Ignorar reglas de los grupos»: post to every chosen group whatever its rules, hours or daily limit say.
+  ignoreGroupRules   Boolean        @default(false)
   /// Category the team files the campaign under («Halloween», «Streaming»…).
   category           String?
   createdAt          DateTime       @default(now())

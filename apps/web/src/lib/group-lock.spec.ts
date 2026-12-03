@@ -111,3 +111,18 @@ describe("grupo cerrado: esperar, omitir o enviar", () => {
     expect(groupStatus({ ...base, onlyAdmins: true }).status).toBe("no-apto");
   });
 });
+
+describe("ignorar reglas de los grupos", () => {
+  it("con ignoreRules solo quedan los apartados y los cerrados para siempre", () => {
+    const g = { name: "G", forbidsAds: true, requiresPrice: true, requiresImage: true, category: "ventas" };
+    expect(groupPostingProblems(g, { hasImage: false }).length).toBeGreaterThan(0);
+    expect(groupPostingProblems(g, { hasImage: false, usesPrice: true, ignoreRules: true })).toEqual([]);
+    expect(groupPostingProblems({ ...g, excluded: true }, { hasImage: false, ignoreRules: true })).toEqual([
+      "Apartado: nunca se publica aquí.",
+    ]);
+    expect(groupPostingProblems({ ...g, category: "familia" }, { hasImage: false, ignoreRules: true })[0]).toContain("no se publica publicidad");
+    expect(groupPostingProblems({ ...g, onlyAdmins: true }, { hasImage: false, ignoreRules: true })).toEqual([
+      "Solo los administradores pueden escribir.",
+    ]);
+  });
+});

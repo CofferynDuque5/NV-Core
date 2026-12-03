@@ -192,6 +192,11 @@ export class CreateCampaignDto {
   @IsBoolean()
   mentionAll?: boolean;
 
+  @ApiPropertyOptional({ description: "Ignorar las reglas, horarios y límite diario de los grupos" })
+  @IsOptional()
+  @IsBoolean()
+  ignoreGroupRules?: boolean;
+
   @ApiPropertyOptional({ description: "Categoría para ordenar las campañas («Halloween»)" })
   @IsOptional()
   @IsString()
@@ -261,6 +266,7 @@ export class UpdateCampaignDto {
   @IsOptional() @IsObject() prices?: Record<string, string>;
   @IsOptional() @IsBoolean() addFooter?: boolean;
   @IsOptional() @IsBoolean() mentionAll?: boolean;
+  @IsOptional() @IsBoolean() ignoreGroupRules?: boolean;
   @IsOptional() @IsString() @MaxLength(40) category?: string | null;
   @IsOptional() @IsArray() @IsInt({ each: true }) @Min(1, { each: true }) @Max(5, { each: true }) waLines?: number[];
   @IsOptional() @IsArray() @IsInt({ each: true }) @Min(1, { each: true }) @Max(5, { each: true }) tgLines?: number[];
@@ -370,6 +376,7 @@ export class CampaignsService {
       prices: cleanPrices(dto.prices),
       addFooter: dto.addFooter,
       mentionAll: dto.mentionAll,
+      ignoreGroupRules: dto.ignoreGroupRules,
       category: dto.category === undefined ? undefined : dto.category?.trim() || null,
       waLines: cleanLines(dto.waLines),
       tgLines: cleanLines(dto.tgLines),
@@ -438,6 +445,7 @@ export class CampaignsService {
         prices: cleanPrices(dto.prices) ?? {},
         addFooter: dto.addFooter ?? true,
         mentionAll: dto.mentionAll ?? false,
+        ignoreGroupRules: dto.ignoreGroupRules ?? false,
         category: dto.category?.trim() || null,
         waLines: cleanLines(dto.waLines) ?? [],
         tgLines: cleanLines(dto.tgLines) ?? [],
@@ -544,6 +552,7 @@ export class CampaignsService {
         prices: src.prices ?? {},
         addFooter: src.addFooter,
         mentionAll: src.mentionAll,
+        ignoreGroupRules: src.ignoreGroupRules,
         category: src.category,
         waLines: src.waLines,
         tgLines: src.tgLines,
