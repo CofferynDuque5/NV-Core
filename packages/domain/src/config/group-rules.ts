@@ -280,6 +280,13 @@ export interface CampaignPostingInfo {
   prices?: Record<string, string> | null;
   /** The message has {{precio}}: every group then needs a price in its currency. */
   usesPrice?: boolean;
+  /**
+   * «Ignorar reglas de los grupos»: the campaign goes to every chosen group
+   * whatever its rules say (ads ban, price, photo). Groups the user set apart
+   * or filed under a never-post category, and groups closed by their admins,
+   * still can't be posted to.
+   */
+  ignoreRules?: boolean;
 }
 
 /** True when a message uses the {{precio}} variable. */
@@ -296,8 +303,13 @@ export function usesPriceVar(message: string | null | undefined): boolean {
 export function groupPostingProblems(g: GroupPostingInfo, c: CampaignPostingInfo): string[] {
   const out: string[] = [];
   if (g.excluded) out.push("Apartado: nunca se publica aquí.");
+  // Your own choices (set apart, a category you never post to) still hold.
   const cat = GROUP_CATEGORIES.find((x) => x.id === g.category);
   if (cat?.neverPost) out.push(`Es un grupo de «${cat.label}»: no se publica publicidad.`);
+  if (c.ignoreRules) {
+    if (isPermanentLock(g)) out.push("Solo los administradores pueden escribir.");
+    return out;
+  }
   // A group closed only at times (seen open lately, or with a learned closed
   // window) is not a problem: the campaign waits until it reopens.
   if (isPermanentLock(g)) out.push("Solo los administradores pueden escribir.");

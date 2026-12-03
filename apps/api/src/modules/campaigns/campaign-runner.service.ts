@@ -824,6 +824,7 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
           hasImage: attachments.length > 0 || itemsHaveImage(items),
           prices,
           usesPrice: usesPriceVar(campaign.message),
+          ignoreRules: campaign.ignoreGroupRules,
         }).length === 0,
     );
     if (own.length > 0 && groups.length === 0) {
@@ -832,6 +833,7 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
         hasImage: attachments.length > 0 || itemsHaveImage(items),
         prices,
         usesPrice: usesPriceVar(campaign.message),
+        ignoreRules: campaign.ignoreGroupRules,
       })[0];
       out.push(
         `Ningún grupo elegido acepta esta campaña (por ejemplo «${first.name}»: ${why}). Revisa precios, imagen o los grupos.`,
@@ -1067,6 +1069,7 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
         hasImage: !!waAttachment || itemsHaveImage(items),
         prices,
         usesPrice: usesPriceVar(campaign.message),
+        ignoreRules: campaign.ignoreGroupRules,
       });
       if (blocked.length > 0) {
         omitted.push({ name: group.name, reason: blocked[0]! });
@@ -1074,7 +1077,9 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       // Outside the allowed hours: the group waits (it gets it when its time comes).
-      const hours = effectiveHours(group, rules);
+      // «Ignorar reglas de los grupos»: no group/brand hours and no daily limit.
+      const ignoreRules = campaign.ignoreGroupRules === true;
+      const hours = ignoreRules ? null : effectiveHours(group, rules);
       const nowMin = wallClock(new Date(), tz).minutes;
       if (!inSendWindow(nowMin, hours)) {
         deferred.push({ id: group.id, name: group.name, wait: minutesUntilOpen(nowMin, hours), hours: sendHoursLabel(hours) });
@@ -1082,7 +1087,7 @@ export class CampaignRunner implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       // Most campaign messages a group may get per day (brand's day).
-      const maxPerDay = group.maxPerDay ?? rules.groupMaxPerDay ?? null;
+      const maxPerDay = ignoreRules ? null : (group.maxPerDay ?? rules.groupMaxPerDay ?? null);
       if (maxPerDay && maxPerDay > 0) {
         const today = await this.prisma.sendLog.count({
           where: {

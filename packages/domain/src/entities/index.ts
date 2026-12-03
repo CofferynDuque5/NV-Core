@@ -175,6 +175,8 @@ export interface Campaign {
   addFooter?: boolean;
   /** «@todos»: mention every member in the groups that allow it (visible @ list). */
   mentionAll?: boolean;
+  /** «Ignorar reglas de los grupos»: goes to every chosen group (not set-apart or closed ones) whatever its rules, hours or daily limit. */
+  ignoreGroupRules?: boolean;
   /** Category the team files it under; null = «Sin categoría». */
   category?: string | null;
   lastRunAt?: string | null;

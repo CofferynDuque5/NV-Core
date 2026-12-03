@@ -245,6 +245,7 @@ export const mapCampaign = (
   prices: (c.prices as Record<string, string> | null) ?? {},
   addFooter: c.addFooter ?? true,
   mentionAll: c.mentionAll ?? false,
+  ignoreGroupRules: c.ignoreGroupRules ?? false,
   category: c.category ?? null,
   batchSize: c.batchSize ?? null,
   batchPauseMin: c.batchPauseMin ?? null,

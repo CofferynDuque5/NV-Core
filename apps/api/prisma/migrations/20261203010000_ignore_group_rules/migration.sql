@@ -1,0 +1,1 @@
+ALTER TABLE "Campaign" ADD COLUMN "ignoreGroupRules" BOOLEAN NOT NULL DEFAULT false;

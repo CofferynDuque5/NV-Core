@@ -150,6 +150,7 @@ export function CampaignFormDialog({
   const [prices, setPrices] = React.useState<Record<string, string>>({});
   const [addFooter, setAddFooter] = React.useState(true);
   const [mentionAll, setMentionAll] = React.useState(false);
+  const [ignoreGroupRules, setIgnoreGroupRules] = React.useState(false);
   // «Ver como»: preview the message as a group of this country sees it ("" = auto).
   const [previewCountry, setPreviewCountry] = React.useState<string | null>(null);
   const [waLines, setWaLines] = React.useState<number[]>([]);
@@ -194,6 +195,7 @@ export function CampaignFormDialog({
     setPrices(campaign?.prices ?? draft?.prices ?? {});
     setAddFooter(campaign?.addFooter ?? true);
     setMentionAll(campaign?.mentionAll ?? false);
+    setIgnoreGroupRules(campaign?.ignoreGroupRules ?? false);
     setWaLines(campaign?.waLines ?? []);
     setTgLines(campaign?.tgLines ?? []);
     setItems(campaign?.items ?? []);
@@ -344,6 +346,7 @@ export function CampaignFormDialog({
       prices: Object.fromEntries(Object.entries(prices).filter(([, v]) => v.trim())),
       addFooter,
       mentionAll,
+      ignoreGroupRules,
       waLines,
       tgLines,
       batchSize: batchSize.trim() ? Number(batchSize) : null,
@@ -420,7 +423,7 @@ export function CampaignFormDialog({
   const hasImage = attachments.some((a) => a.url);
   /** Why this campaign as written cannot go to `g` (empty = it can). */
   const groupProblems = (g: (typeof groupItems)[number]) =>
-    groupPostingProblems(g, { hasImage, prices, usesPrice: usesPriceVar(message) });
+    groupPostingProblems(g, { hasImage, prices, usesPrice: usesPriceVar(message), ignoreRules: ignoreGroupRules });
   // Currencies the chosen groups need, plus any price already typed.
   const neededCurrencies = [
     ...new Set([
@@ -479,11 +482,14 @@ export function CampaignFormDialog({
         : time
           ? [time]
           : [];
-  const outsideHours = groupsOutsideHours(
-    chosenTimes,
-    groupItems.filter((g) => targetGroups.includes(g.id)),
-    sendSettings.data,
-  );
+  // «Ignorar reglas»: hours don't hold the campaign back, so nothing to warn about.
+  const outsideHours = ignoreGroupRules
+    ? []
+    : groupsOutsideHours(
+        chosenTimes,
+        groupItems.filter((g) => targetGroups.includes(g.id)),
+        sendSettings.data,
+      );
 
   function takeGroupsFrom(id: string) {
     const src = otherCampaigns.find((c) => c.id === id);
@@ -1106,6 +1112,10 @@ export function CampaignFormDialog({
               </div>
             ) : null}
 
+            {selectedGroups.length > 0 ? (
+              <IgnoreRulesField checked={ignoreGroupRules} onChange={setIgnoreGroupRules} />
+            ) : null}
+
             {hasWaGroup ? (
               <MentionAllField
                 checked={mentionAll || messageMentionsAll(message)}
@@ -1408,6 +1418,36 @@ function MentionAllField({
                 : "Ninguno de los grupos elegidos tiene @todos activado: actívalo en Grupos → Configurar."}
             </span>
           ) : null}
+        </span>
+      </label>
+    </div>
+  );
+}
+
+/**
+ * «Leer las reglas de los grupos» on/off. On (default): the panel skips groups
+ * whose rules forbid ads or ask for price/photo, and respects hours and the
+ * daily limit. Off: the campaign goes to every chosen group.
+ */
+function IgnoreRulesField({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="space-y-1.5" data-testid="ignore-rules-field">
+      <Label>Reglas de los grupos</Label>
+      <label className="border-line-soft bg-panel-raised flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5">
+        <input
+          type="checkbox"
+          checked={!checked}
+          onChange={(e) => onChange(!e.target.checked)}
+          className="border-line-strong accent-brand mt-0.5 size-4 rounded"
+          aria-label="Leer las reglas de los grupos"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="text-ink block text-sm">Leer las reglas de los grupos</span>
+          <span className="text-ink-faint block text-[11px]" data-testid="ignore-rules-hint">
+            {checked
+              ? "Desactivado: se publica en todos los grupos elegidos aunque sus reglas prohíban publicidad o pidan precio o foto, a cualquier hora y sin límite por día. Solo se saltan los grupos que apartaste, los que marcaste como familia, trabajo, estudios, noticias o enlaces, y los cerrados por sus administradores. Ojo: los admins pueden sacar tu número si rompes sus reglas."
+              : "Activado: se saltan los grupos cuyas reglas prohíben publicidad o piden precio o foto, y se respetan los horarios y el límite por día."}
+          </span>
         </span>
       </label>
     </div>
