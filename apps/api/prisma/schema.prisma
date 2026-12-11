@@ -753,7 +753,7 @@ model Conversation {
   resolved      Boolean   @default(false)
   assignee      String?
   /// Free-form labels for triage (e.g. "ventas", "urgente").
-  labels        String[]
+  labels        String[]  @default([])
   /// New incoming messages not seen yet; 0 when read, ≥1 to mark it unread again.
   unreadCount   Int       @default(0)
   /// WhatsApp number (line) the chat belongs to; replies go out from it.
