@@ -135,7 +135,10 @@ describe.skipIf(!url)("CampaignRunner: grupos que sus administradores cierran a 
     const jid = `${ws}-1@g.us`;
     await prisma.workspaceSettings.create({ data: { workspaceSlug: ws, timeZone: "UTC" } });
     // Three nights: closes at 22:00 UTC and opens at 07:00 UTC.
-    const day0 = Date.UTC(2026, 10, 20);
+    // Relative to today: the window is learned from the last 21 days only, so a
+    // fixed calendar date made this test start failing as time went by.
+    const today = new Date();
+    const day0 = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - 6 * 86_400_000;
     for (let d = 0; d < 3; d++) {
       const close = new Date(day0 + d * 86_400_000 + 22 * 3600_000);
       const open = new Date(day0 + (d + 1) * 86_400_000 + 7 * 3600_000);

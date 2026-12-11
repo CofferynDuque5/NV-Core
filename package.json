@@ -27,6 +27,8 @@
     "cpanel": "node scripts/empaquetar-cpanel.mjs",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
+    "verificar": "node scripts/verificar.mjs",
+    "verificar:rapido": "node scripts/verificar.mjs --rapido",
     "clean": "turbo run clean && rm -rf node_modules"
   },
   "devDependencies": {
