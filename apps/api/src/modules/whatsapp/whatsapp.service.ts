@@ -13,6 +13,7 @@ import { NotificationsService } from "../notifications/notifications.module";
 import { WorkspaceAccessService } from "../../common/access/workspace-access.service";
 import { BaileysSession } from "./baileys.session";
 import { SessionManager } from "./session-manager";
+import { SessionRelay } from "./session-relay";
 import { WhatsappGateway } from "./whatsapp.gateway";
 import { recordGroupActivity } from "../groups/group-activity";
 import { recordGroupLock, type GroupLockState, type LockObservation } from "./group-lock";
@@ -27,8 +28,86 @@ import {
   type WhatsappStatusValue,
 } from "./whatsapp.types";
 
-/** How often the watchdog re-checks dropped sessions (ms). */
-const WATCHDOG_INTERVAL_MS = 3 * 60_000;
+/**
+ * How often the watchdog re-checks dropped sessions (ms). Short, because when
+ * the hosting kills the process that held a number, another copy of the app
+ * must take it over quickly (the check itself only reads two tiny files).
+ */
+const WATCHDOG_INTERVAL_MS = 30_000;
+
+/**
+ * What the service needs from a number, whether its socket lives in THIS
+ * process (BaileysSession) or in another copy of the app (RemoteSession).
+ */
+type WaTarget = Pick<
+  BaileysSession,
+  | "sendText"
+  | "sendToGroup"
+  | "sendMedia"
+  | "sendMentioningAll"
+  | "sendChatFile"
+  | "postStatus"
+  | "downloadChatMedia"
+  | "groupLockState"
+  | "refreshContactNames"
+  | "sync"
+>;
+
+/** Operations another process may ask the owner of a number to run, with their time limit. */
+export const RELAY_OPS: Record<string, number> = {
+  sendText: 60_000,
+  sendToGroup: 150_000,
+  sendMedia: 150_000,
+  sendMentioningAll: 150_000,
+  sendChatFile: 150_000,
+  postStatus: 150_000,
+  downloadChatMedia: 120_000,
+  groupLockState: 30_000,
+  refreshContactNames: 130_000,
+  sync: 120_000,
+  logout: 30_000,
+};
+
+/** A number whose socket lives in another process: every call goes through the relay. */
+class RemoteSession implements WaTarget {
+  constructor(
+    private readonly relay: SessionRelay,
+    readonly key: string,
+  ) {}
+  private call<T>(op: string, args: unknown[]): Promise<T> {
+    return this.relay.call<T>(this.key, op, args, RELAY_OPS[op]);
+  }
+  sendText(...a: Parameters<BaileysSession["sendText"]>) {
+    return this.call<{ id: string }>("sendText", a);
+  }
+  sendToGroup(...a: Parameters<BaileysSession["sendToGroup"]>) {
+    return this.call<{ id: string }>("sendToGroup", a);
+  }
+  sendMedia(...a: Parameters<BaileysSession["sendMedia"]>) {
+    return this.call<{ id: string }>("sendMedia", a);
+  }
+  sendMentioningAll(...a: Parameters<BaileysSession["sendMentioningAll"]>) {
+    return this.call<{ id: string; mentioned: number }>("sendMentioningAll", a);
+  }
+  sendChatFile(...a: Parameters<BaileysSession["sendChatFile"]>) {
+    return this.call<{ id: string }>("sendChatFile", a);
+  }
+  postStatus(...a: Parameters<BaileysSession["postStatus"]>) {
+    return this.call<{ id: string }>("postStatus", a);
+  }
+  downloadChatMedia(...a: Parameters<BaileysSession["downloadChatMedia"]>) {
+    return this.call<Buffer>("downloadChatMedia", a);
+  }
+  groupLockState(...a: Parameters<BaileysSession["groupLockState"]>) {
+    return this.call<{ closed: boolean; meAdmin: boolean } | null>("groupLockState", a);
+  }
+  refreshContactNames() {
+    return this.call<void>("refreshContactNames", []);
+  }
+  sync() {
+    return this.call<{ groupsCount: number; contactsCount: number }>("sync", []);
+  }
+}
 
 function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -109,6 +188,8 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
   // QR haciendo polling a /whatsapp/status en vez de depender del socket.
   private readonly qrs = new Map<string, string>();
   private watchdog: ReturnType<typeof setInterval> | null = null;
+  /** Lets other copies of the app use the numbers whose socket lives here (and vice versa). */
+  private readonly relay: SessionRelay;
 
   constructor(
     config: ConfigService<AppConfig, true>,
@@ -121,6 +202,39 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
     this.sessions = new SessionManager(
       config.get("integrations", { infer: true }).whatsappSessionDir,
     );
+    this.relay = new SessionRelay(
+      this.sessions.baseDir,
+      (key, op, args) => this.runRelayed(key, op, args),
+      () => [...this.live].filter(([, s]) => s.active).map(([k]) => k),
+    );
+  }
+
+  /** Run, in THIS process, an operation another process asked for (we own the socket). */
+  async runRelayed(key: string, op: string, args: unknown[]): Promise<unknown> {
+    const session = this.live.get(key);
+    if (!session) throw new Error(NOT_CONNECTED);
+    if (op === "logout") {
+      await session.logout();
+      this.live.delete(key);
+      return null;
+    }
+    if (!Object.hasOwn(RELAY_OPS, op) || op === "logout") throw new Error(`Operación no permitida: ${op}`);
+    if (!session.isConnected) throw new Error(NOT_CONNECTED);
+    const fn = (session as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[op];
+    if (typeof fn !== "function") throw new Error(`Operación no permitida: ${op}`);
+    return fn.apply(session, args);
+  }
+
+  /** The number's socket runs in another live copy of the app and says it is connected. */
+  private remoteConnected(key: string): boolean {
+    const owner = this.sessions.lockOwner(key);
+    return Boolean(owner?.fresh && !owner.mine && owner.status === "connected");
+  }
+
+  /** Another live copy of the app runs this number (whatever its state). */
+  private ownedElsewhere(key: string): boolean {
+    const owner = this.sessions.lockOwner(key);
+    return Boolean(owner?.fresh && !owner.mine);
   }
 
   /** On boot, resume any workspace that still has stored credentials. */
@@ -134,16 +248,25 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
     // que el usuario tenga que volver a escanear el QR.
     this.watchdog = setInterval(() => this.sweep(), WATCHDOG_INTERVAL_MS);
     this.watchdog.unref?.();
+    this.relay.start();
   }
 
+  /**
+   * The process is being shut down (Passenger recycles it, restart, deploy):
+   * let go of every number WITHOUT logging out, so the next copy of the app
+   * takes them over at once.
+   */
   onModuleDestroy(): void {
     if (this.watchdog) clearInterval(this.watchdog);
     this.watchdog = null;
+    this.relay.stop();
+    for (const session of this.live.values()) session.release();
   }
 
-  /** Re-launch any stored session that dropped and is safe to resume. */
-  private sweep(): void {
+  /** Re-launch any stored session that dropped, is safe to resume and no other process runs. */
+  sweep(): void {
     for (const slug of this.sessions.listSessions()) {
+      if (this.ownedElsewhere(slug)) continue;
       this.getOrCreate(slug).ensureAlive();
     }
   }
@@ -172,15 +295,28 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
   }
 
   private lineConnected(workspaceSlug: string, line: number): boolean {
-    return this.live.get(waLineKey(workspaceSlug, line))?.isConnected ?? false;
+    const key = waLineKey(workspaceSlug, line);
+    return (this.live.get(key)?.isConnected ?? false) || this.remoteConnected(key);
   }
 
-  /** Connected lines of a brand, main number first. */
-  private connectedLines(workspaceSlug: string): BaileysSession[] {
-    const out: { line: number; s: BaileysSession }[] = [];
-    for (const [key, s] of this.live) {
+  /** The number as something to send through: here if this process runs it, else via the relay. */
+  private target(key: string): WaTarget | null {
+    const local = this.live.get(key);
+    if (local?.isConnected) return local;
+    if (this.remoteConnected(key)) return new RemoteSession(this.relay, key);
+    return null;
+  }
+
+  /** Connected lines of a brand (in this process or another), main number first. */
+  private connectedLines(workspaceSlug: string): WaTarget[] {
+    const keys = new Set<string>(this.live.keys());
+    for (const k of this.sessions.listSessions()) keys.add(k);
+    const out: { line: number; s: WaTarget }[] = [];
+    for (const key of keys) {
       const p = parseWaLineKey(key);
-      if (p.workspaceSlug === workspaceSlug && s.isConnected) out.push({ line: p.line, s });
+      if (p.workspaceSlug !== workspaceSlug) continue;
+      const t = this.target(key);
+      if (t) out.push({ line: p.line, s: t });
     }
     return out.sort((a, b) => a.line - b.line).map((x) => x.s);
   }
@@ -189,7 +325,7 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
    * The number a message goes out from: the one in the group (groups), the one
    * the contact wrote to (chats), otherwise the main connected number.
    */
-  private async sessionFor(workspaceSlug: string, to?: string): Promise<BaileysSession> {
+  private async sessionFor(workspaceSlug: string, to?: string): Promise<WaTarget> {
     let preferred: number | null = null;
     if (to && this.prisma.enabled) {
       if (to.endsWith("@g.us")) {
@@ -206,9 +342,8 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
         preferred = c?.waLine ?? null;
       }
     }
-    if (preferred && this.lineConnected(workspaceSlug, preferred)) {
-      return this.live.get(waLineKey(workspaceSlug, preferred))!;
-    }
+    const pref = preferred ? this.target(waLineKey(workspaceSlug, preferred)) : null;
+    if (pref) return pref;
     const any = this.connectedLines(workspaceSlug)[0];
     if (!any) throw new Error(NOT_CONNECTED);
     return any;
@@ -274,7 +409,7 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
    * lock fields. Null when the number is not connected or WhatsApp did not answer.
    */
   async checkGroupLock(workspaceSlug: string, remoteJid: string, fresh = false): Promise<GroupLockState | null> {
-    let session: BaileysSession;
+    let session: WaTarget;
     try {
       session = await this.sessionFor(workspaceSlug, remoteJid);
     } catch {
@@ -402,9 +537,9 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
     const runsHere = Boolean(session?.active || (owner?.fresh && owner.mine));
     const runsElsewhere = Boolean(owner?.fresh && !owner.mine);
     const statusValue: WhatsappStatusValue = runsHere
-      ? session!.currentStatus
+      ? (session?.currentStatus ?? "disconnected")
       : runsElsewhere
-        ? ((row?.status as WhatsappStatusValue) ?? "disconnected")
+        ? ((owner?.status as WhatsappStatusValue | null) ?? (row?.status as WhatsappStatusValue) ?? "disconnected")
         : "disconnected";
     return {
       status: statusValue,
@@ -467,8 +602,7 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
   async removeLine(workspaceSlug: string, line: number): Promise<void> {
     if (line <= 1) throw new BadRequestException("El número principal se desconecta, no se elimina.");
     const key = waLineKey(workspaceSlug, line);
-    await this.live.get(key)?.logout();
-    this.live.delete(key);
+    await this.logoutAnywhere(key);
     this.sessions.deleteSession(key);
     this.qrs.delete(key);
     if (!this.prisma.enabled) return;
@@ -549,17 +683,30 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
   async relink(workspaceSlug: string, line = 1): Promise<WhatsappStatus> {
     const key = waLineKey(workspaceSlug, line);
     this.sessions.appendEvent(key, "«QR nuevo» pulsado: se borran las credenciales y se vuelve a vincular.");
-    await this.live.get(key)?.logout();
-    this.live.delete(key);
+    await this.logoutAnywhere(key);
     this.sessions.deleteSession(key);
     await this.persist(key, { status: "disconnected", groupsCount: 0, contactsCount: 0 });
     return this.connect(workspaceSlug, line);
   }
 
-  async disconnect(workspaceSlug: string, line = 1): Promise<WhatsappStatus> {
-    const key = waLineKey(workspaceSlug, line);
+  /**
+   * Log a number out wherever its socket runs: here, or in another copy of the
+   * app (before, «Desconectar» pressed on a process without the socket left
+   * the number connected in the other one).
+   */
+  private async logoutAnywhere(key: string): Promise<void> {
+    if (this.ownedElsewhere(key)) {
+      await this.relay.call(key, "logout", [], RELAY_OPS.logout).catch((err: Error) =>
+        this.sessions.appendEvent(key, `No se pudo pedir el cierre al otro proceso: ${err.message}`),
+      );
+    }
     await this.live.get(key)?.logout();
     this.live.delete(key);
+  }
+
+  async disconnect(workspaceSlug: string, line = 1): Promise<WhatsappStatus> {
+    const key = waLineKey(workspaceSlug, line);
+    await this.logoutAnywhere(key);
     await this.persist(key, {
       status: "disconnected",
       number: undefined,
@@ -571,7 +718,7 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
 
   /** Re-read groups and contacts: one number, or all of the brand's. */
   async sync(workspaceSlug: string, line?: number): Promise<WhatsappStatus> {
-    if (line) await this.live.get(waLineKey(workspaceSlug, line))?.sync();
+    if (line) await this.target(waLineKey(workspaceSlug, line))?.sync();
     else for (const s of this.connectedLines(workspaceSlug)) await s.sync();
     return this.status(workspaceSlug, line ?? 1);
   }
@@ -582,8 +729,9 @@ export class WhatsappService implements SessionEvents, OnModuleInit, OnModuleDes
   }
 
   /** The session of a given number, else the brand's first connected one. */
-  private sessionOfLine(workspaceSlug: string, line?: number | null): BaileysSession {
-    if (line && this.lineConnected(workspaceSlug, line)) return this.live.get(waLineKey(workspaceSlug, line))!;
+  private sessionOfLine(workspaceSlug: string, line?: number | null): WaTarget {
+    const own = line ? this.target(waLineKey(workspaceSlug, line)) : null;
+    if (own) return own;
     const any = this.connectedLines(workspaceSlug)[0];
     if (!any) throw new Error(NOT_CONNECTED);
     return any;

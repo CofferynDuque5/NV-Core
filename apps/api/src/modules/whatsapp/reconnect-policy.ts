@@ -19,7 +19,30 @@ export interface DisconnectDecision {
   reason: string;
   /** Whether this is a normal, expected close (don't alarm the user). */
   expected?: boolean;
+  /** Wait at least this long before the retry (ms). */
+  minDelayMs?: number;
+  /** Don't raise an alert/notification for this close. */
+  quiet?: boolean;
 }
+
+/** What else we know about a close, beyond its code. */
+export interface CloseContext {
+  /** Consecutive closes with this same code without opening in between (this one included). */
+  streak?: number;
+  /** This process still holds the cross-process owner lock of the session. */
+  ownsLock?: boolean;
+}
+
+/**
+ * A "bad session" (500) is very often a passing stream error on WhatsApp's
+ * side, not dead credentials: deleting them on the first one forced a new QR
+ * for nothing. Only after this many in a row are the credentials dropped.
+ */
+export const BAD_SESSION_CLEAR_AFTER = 3;
+/** "Connection replaced" (440) retries before stopping, while we still own the session. */
+export const REPLACED_RETRIES = 2;
+/** Pause before retrying after a 440, so a twin socket has time to go away. */
+export const REPLACED_DELAY_MS = 30_000;
 
 /**
  * Baileys `DisconnectReason` codes (HTTP-like). Duplicated here as plain numbers
@@ -44,15 +67,36 @@ export const MAX_RECONNECT_ATTEMPTS = 10;
  * Classify a socket close into an action.
  * @param statusCode the Baileys `lastDisconnect.error.output.statusCode`, if any
  */
-export function classifyDisconnect(statusCode: number | undefined): DisconnectDecision {
+export function classifyDisconnect(statusCode: number | undefined, ctx: CloseContext = {}): DisconnectDecision {
+  const streak = Math.max(1, ctx.streak ?? 1);
+  const ownsLock = ctx.ownsLock ?? true;
   switch (statusCode) {
     case DISCONNECT.loggedOut:
       return { action: "clear", reason: "Sesión cerrada desde el teléfono. Vuelve a escanear el QR." };
     case DISCONNECT.badSession:
+      if (streak < BAD_SESSION_CLEAR_AFTER) {
+        return { action: "retry", reason: "WhatsApp devolvió un error de sesión; reintentando sin borrar la vinculación." };
+      }
       return { action: "clear", reason: "La sesión guardada está dañada. Vuelve a escanear el QR." };
     case DISCONNECT.multideviceMismatch:
       return { action: "clear", reason: "Desajuste de multidispositivo. Vuelve a vincular escaneando el QR." };
     case DISCONNECT.connectionReplaced:
+      if (!ownsLock) {
+        // Another copy of the app on this same server runs the number now: let it.
+        return {
+          action: "stop",
+          reason: "Otro proceso del servidor atiende este número.",
+          expected: true,
+          quiet: true,
+        };
+      }
+      if (streak <= REPLACED_RETRIES) {
+        return {
+          action: "retry",
+          reason: "WhatsApp cerró esta conexión porque se abrió otra igual; reintento en un momento.",
+          minDelayMs: REPLACED_DELAY_MS,
+        };
+      }
       return {
         action: "stop",
         reason: "Otra sesión de WhatsApp Web tomó el control. Cierra las demás y reconecta manualmente.",

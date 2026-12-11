@@ -1,22 +1,48 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BAD_SESSION_CLEAR_AFTER,
   DISCONNECT,
+  REPLACED_DELAY_MS,
+  REPLACED_RETRIES,
   MAX_RECONNECT_ATTEMPTS,
   backoffDelay,
   classifyDisconnect,
 } from "./reconnect-policy";
 
 describe("classifyDisconnect", () => {
-  it("clears credentials on logout / bad session / multidevice mismatch", () => {
-    for (const code of [DISCONNECT.loggedOut, DISCONNECT.badSession, DISCONNECT.multideviceMismatch]) {
+  it("clears credentials on logout / multidevice mismatch", () => {
+    for (const code of [DISCONNECT.loggedOut, DISCONNECT.multideviceMismatch]) {
       expect(classifyDisconnect(code).action).toBe("clear");
     }
   });
 
-  it("stops (no auto-retry) when another session took over or the account is blocked", () => {
-    expect(classifyDisconnect(DISCONNECT.connectionReplaced).action).toBe("stop");
+  it("retries a bad session (500) a few times before dropping the pairing", () => {
+    for (let streak = 1; streak < BAD_SESSION_CLEAR_AFTER; streak++) {
+      expect(classifyDisconnect(DISCONNECT.badSession, { streak }).action).toBe("retry");
+    }
+    expect(classifyDisconnect(DISCONNECT.badSession, { streak: BAD_SESSION_CLEAR_AFTER }).action).toBe("clear");
+  });
+
+  it("stops when the account is blocked", () => {
     expect(classifyDisconnect(DISCONNECT.forbidden).action).toBe("stop");
+  });
+
+  it("connection replaced: retries (after a pause) while we own the session, then stops", () => {
+    for (let streak = 1; streak <= REPLACED_RETRIES; streak++) {
+      const d = classifyDisconnect(DISCONNECT.connectionReplaced, { streak, ownsLock: true });
+      expect(d.action).toBe("retry");
+      expect(d.minDelayMs).toBe(REPLACED_DELAY_MS);
+    }
+    const last = classifyDisconnect(DISCONNECT.connectionReplaced, { streak: REPLACED_RETRIES + 1, ownsLock: true });
+    expect(last.action).toBe("stop");
+    expect(last.quiet).toBeFalsy();
+  });
+
+  it("connection replaced by another process of this server: steps aside quietly", () => {
+    const d = classifyDisconnect(DISCONNECT.connectionReplaced, { streak: 1, ownsLock: false });
+    expect(d.action).toBe("stop");
+    expect(d.quiet).toBe(true);
   });
 
   it("retries transient closes and unknown codes", () => {

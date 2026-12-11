@@ -24,6 +24,7 @@ import {
   type ChatMessage,
 } from "./chat-message";
 import { MAX_RECONNECT_ATTEMPTS, backoffDelay, classifyDisconnect } from "./reconnect-policy";
+import { useAtomicAuthState } from "./auth-state";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -62,6 +63,8 @@ export class BaileysSession {
   private userInitiated = false;
   /** Keeps the cross-process owner lock fresh while this process runs the socket. */
   private heartbeat: ReturnType<typeof setInterval> | null = null;
+  /** Last close code and how many times in a row it happened (reset when the socket opens). */
+  private closeStreak: { code: number | undefined; n: number } = { code: undefined, n: 0 };
   /** This start() is resuming STORED credentials (vs. a fresh QR pairing). */
   private resumingStored = false;
   /** Fires if stored credentials neither open nor get rejected in time → fresh QR. */
@@ -113,6 +116,8 @@ export class BaileysSession {
 
   private setStatus(status: WhatsappStatusValue): void {
     this.status = status;
+    // Other copies of the app read the live status from the lock file.
+    if (this.heartbeat) this.sessions.touchLock(this.workspaceSlug, status);
     this.events.onStatus(this.workspaceSlug, status);
   }
 
@@ -125,7 +130,7 @@ export class BaileysSession {
     if (this.starting || this.isConnected) return;
     // Only one process may run a workspace's socket (hostings like Passenger
     // spawn several copies of the app). If another live process owns it, let it.
-    if (!this.sessions.acquireLock(this.workspaceSlug)) {
+    if (!this.sessions.acquireLock(this.workspaceSlug, "connecting")) {
       this.note("Otro proceso ya gestiona esta sesión de WhatsApp; no se duplica.");
       return;
     }
@@ -165,10 +170,18 @@ export class BaileysSession {
       this.baileysMod = baileys;
       this.note("Baileys cargado.");
       const makeWASocket = (baileys.default ?? (baileys as any).makeWASocket) as any;
-      const { useMultiFileAuthState, fetchLatestBaileysVersion } = baileys as any;
+      const { fetchLatestBaileysVersion, makeCacheableSignalKeyStore } = baileys as any;
 
       const dir = this.sessions.dirFor(this.workspaceSlug);
-      const { state, saveCreds } = await useMultiFileAuthState(dir);
+      // Credentials written atomically (+ backup): a process killed by the
+      // hosting mid-write no longer leaves an empty creds.json → no new QR.
+      const { state, saveCreds } = await useAtomicAuthState(dir, baileys as any, () =>
+        this.note("creds.json estaba dañado; se recuperó la copia de seguridad (no hace falta escanear).", "warn"),
+      );
+      const auth =
+        typeof makeCacheableSignalKeyStore === "function"
+          ? { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, silentLogger()) }
+          : state;
 
       // Fetch the current WhatsApp Web protocol version before opening the
       // socket. Without this Baileys uses the version bundled at build time,
@@ -191,8 +204,12 @@ export class BaileysSession {
       }
 
       this.sock = makeWASocket({
-        auth: state,
+        auth,
         version,
+        // A slow shared host can take a while to finish the handshake; the
+        // default 20 s made it give up (and count a failed reconnect) too soon.
+        connectTimeoutMs: 60_000,
+        keepAliveIntervalMs: 25_000,
         printQRInTerminal: false,
         logger: silentLogger(),
         markOnlineOnConnect: false,
@@ -235,8 +252,53 @@ export class BaileysSession {
 
   private startHeartbeat(): void {
     if (this.heartbeat) return;
-    this.heartbeat = setInterval(() => this.sessions.touchLock(this.workspaceSlug), HEARTBEAT_MS);
+    this.heartbeat = setInterval(() => {
+      if (!this.sessions.refreshLock(this.workspaceSlug, this.status)) this.yieldToOther();
+    }, HEARTBEAT_MS);
     this.heartbeat.unref?.();
+  }
+
+  /**
+   * Another live process holds the lock now (this one was frozen past the lock
+   * timeout and the other took over): close our socket WITHOUT logging out, so
+   * the two never fight over the number.
+   */
+  private yieldToOther(): void {
+    this.note("Otro proceso tomó esta sesión de WhatsApp; este la suelta sin cerrar la vinculación.", "warn");
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
+    this.clearResumeWatchdog();
+    this.endSocketQuietly();
+    this.status = "disconnected";
+  }
+
+  /**
+   * The app is shutting down (hosting recycles the process, restart, deploy):
+   * close the socket without logging out and free the lock right away, so the
+   * next process takes the number over in seconds instead of minutes.
+   */
+  release(): void {
+    if (!this.heartbeat && !this.sock) return;
+    this.manualStop = true;
+    this.note("El proceso se cierra: suelto WhatsApp (sin cerrar la vinculación) para que otro lo retome.");
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
+    this.clearResumeWatchdog();
+    this.endSocketQuietly();
+    this.sessions.releaseLock(this.workspaceSlug);
+    this.status = "disconnected";
+  }
+
+  private endSocketQuietly(): void {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    try {
+      this.sock?.ev?.removeAllListeners?.("connection.update");
+      this.sock?.end?.(undefined);
+    } catch {
+      /* ignore */
+    }
+    this.sock = null;
   }
 
   /** Stop owning the session in this process (terminal states only). */
@@ -311,6 +373,7 @@ export class BaileysSession {
       const number = numberFromJid(this.sock?.user?.id);
       // Healthy again: clear the backoff counter and any surfaced error.
       this.reconnectAttempts = 0;
+      this.closeStreak = { code: undefined, n: 0 };
       this.lastError = null;
       this.userInitiated = false;
       this.resumingStored = false;
@@ -336,7 +399,11 @@ export class BaileysSession {
       return;
     }
 
-    const decision = classifyDisconnect(statusCode);
+    this.closeStreak =
+      this.closeStreak.code === statusCode ? { code: statusCode, n: this.closeStreak.n + 1 } : { code: statusCode, n: 1 };
+    const owner = this.sessions.lockOwner(this.workspaceSlug);
+    const ownsLock = !(owner && owner.fresh && !owner.mine);
+    const decision = classifyDisconnect(statusCode, { streak: this.closeStreak.n, ownsLock });
 
     if (decision.action === "clear") {
       // Credentials are dead — drop them so the next connect shows a fresh QR.
@@ -360,6 +427,17 @@ export class BaileysSession {
       this.stopHeartbeat();
       this.setStatus("disconnected");
       this.events.onAlert(this.workspaceSlug, { level: "warning", reason: decision.reason });
+      return;
+    }
+
+    if (decision.action === "stop" && decision.quiet) {
+      // Another process of this same server runs the number: step aside, no alarm.
+      if (this.heartbeat) clearInterval(this.heartbeat);
+      this.heartbeat = null;
+      this.clearResumeWatchdog();
+      this.reconnectAttempts = 0;
+      this.status = "disconnected";
+      this.note(decision.reason);
       return;
     }
 
@@ -397,7 +475,7 @@ export class BaileysSession {
       return;
     }
 
-    const delay = backoffDelay(this.reconnectAttempts);
+    const delay = Math.max(backoffDelay(this.reconnectAttempts), decision.minDelayMs ?? 0);
     this.lastError = decision.expected ? null : decision.reason;
     this.setStatus("connecting");
     this.note(
