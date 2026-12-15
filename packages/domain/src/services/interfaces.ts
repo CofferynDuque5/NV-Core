@@ -802,6 +802,8 @@ export interface NotificationService {
   unreadCount(workspaceId: string): Promise<number>;
   /** Mark every unread notification in the workspace as read. Returns the count updated. */
   markAllRead(workspaceId: string): Promise<{ updated: number }>;
+  /** Mark one notice as read (tapping it). */
+  markRead(workspaceId: string, id: string): Promise<void>;
 }
 
 export interface AddMemberInput {

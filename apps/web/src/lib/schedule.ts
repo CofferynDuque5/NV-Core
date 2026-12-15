@@ -60,7 +60,11 @@ export function dateRangeLabel(start?: string | null, end?: string | null): stri
 /** Human label of when a campaign will send, with AM/PM (supports varias horas). */
 export function scheduleLabel(c: Campaign): string {
   const range = dateRangeLabel(c.startDate, c.endDate);
-  const withRange = (label: string) => (range ? `${label} · ${range}` : label);
+  const slot = c.sendWindow && c.scheduleType !== "once" ? windowSlotLabel(c.sendWindow) : "";
+  const withRange = (label: string) => {
+    const full = slot ? `${label} · franja ${slot}` : label;
+    return range ? `${full} · ${range}` : full;
+  };
   if (c.scheduleType === "daily") {
     const times = scheduleTimesOf(c).map(formatTime12h).join(", ");
     return withRange(`Diario · ${times || "—"}`);
@@ -75,4 +79,12 @@ export function scheduleLabel(c: Campaign): string {
   const d = new Date(c.scheduleAt);
   if (Number.isNaN(d.getTime())) return formatTime12h(c.scheduleAt);
   return `${d.toLocaleDateString("es-MX")} · ${formatTime12h(c.scheduleAt)}`;
+}
+
+/** «7:00 PM–10:00 PM»: the campaign's 3-hour slot. */
+export function windowSlotLabel(start: string): string {
+  const [h, m] = start.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return "";
+  const end = `${String(((h! + 3) % 24)).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  return `${formatTime12h(start)}–${formatTime12h(end)}`;
 }

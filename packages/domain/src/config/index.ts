@@ -19,3 +19,4 @@ export * from "./contact-fields";
 export * from "./send-hours";
 export * from "./group-lock";
 export * from "./mention-all";
+export * from "./campaign-window";

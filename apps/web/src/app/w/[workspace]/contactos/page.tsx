@@ -171,14 +171,14 @@ export default function ContactosPage() {
 
       {/* Filters + view toggle */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+        <div className="relative w-full sm:w-auto sm:min-w-[220px] sm:max-w-xs sm:flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre, empresa, email…" className="pl-9" aria-label="Buscar contactos" />
         </div>
         <select
           value={stage}
           onChange={(e) => setStage(e.target.value as ContactStage | "")}
-          className="h-9 rounded-lg border border-line-soft bg-panel px-2 text-sm text-ink"
+          className="h-9 min-w-0 flex-1 rounded-lg border border-line-soft bg-panel px-2 text-sm text-ink sm:flex-none"
           aria-label="Filtrar por etapa"
         >
           <option value="">Todas las etapas</option>
@@ -190,7 +190,7 @@ export default function ContactosPage() {
           <select
             value={segment}
             onChange={(e) => setSegment(e.target.value)}
-            className="h-9 rounded-lg border border-line-soft bg-panel px-2 text-sm text-ink"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-line-soft bg-panel px-2 text-sm text-ink sm:flex-none"
             aria-label="Filtrar por segmento"
           >
             <option value="">Todos los segmentos</option>
@@ -201,12 +201,12 @@ export default function ContactosPage() {
             ))}
           </select>
         ) : null}
-        <div className="ml-auto inline-flex rounded-lg border border-line-soft bg-panel p-0.5" role="tablist" aria-label="Vista">
+        <div className="flex w-full rounded-lg border border-line-soft bg-panel p-0.5 sm:ml-auto sm:inline-flex sm:w-auto" role="tablist" aria-label="Vista">
           <button
             role="tab"
             aria-selected={view === "board"}
             onClick={() => setView("board")}
-            className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors", view === "board" ? "bg-brand/15 text-ink-bright" : "text-ink-muted hover:text-ink")}
+            className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-none", view === "board" ? "bg-brand/15 text-ink-bright" : "text-ink-muted hover:text-ink")}
           >
             <Columns3 className="size-4" /> Pipeline
           </button>
@@ -214,7 +214,7 @@ export default function ContactosPage() {
             role="tab"
             aria-selected={view === "table"}
             onClick={() => setView("table")}
-            className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors", view === "table" ? "bg-brand/15 text-ink-bright" : "text-ink-muted hover:text-ink")}
+            className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-none", view === "table" ? "bg-brand/15 text-ink-bright" : "text-ink-muted hover:text-ink")}
           >
             <Table2 className="size-4" /> Tabla
           </button>

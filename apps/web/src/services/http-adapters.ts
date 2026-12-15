@@ -553,6 +553,7 @@ export function createHttpAdapters(opts: HttpAdapterOptions): Services {
       unreadCount: (id) =>
         get<{ count: number }>(`${ws(id)}/notifications/unread-count`).then((r) => r.count),
       markAllRead: (id) => post<{ updated: number }>(`${ws(id)}/notifications/read-all`, {}),
+      markRead: (id, nid) => patch<unknown>(`${ws(id)}/notifications/${encodeURIComponent(nid)}/read`, {}).then(() => undefined),
     },
     payments: {
       vesRate: (id) => get<UsdtRate | null>(`${ws(id)}/payments/ves-rate`),

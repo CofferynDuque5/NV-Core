@@ -54,6 +54,9 @@ import { Type } from "class-transformer";
 
 import { MediaAttachmentDto } from "../../common/dto/media-attachment.dto";
 import { DAY_RE, assertReadyToSchedule, checkDateRange } from "./date-range";
+import { checkSendWindow } from "./send-window";
+
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 import { campaignItems, cleanItems } from "./campaign-items";
 import { parseCsv, toCsv } from "../../common/csv";
 import { ListResultDto } from "../../common/dto/list-result.dto";
@@ -229,6 +232,9 @@ export class CreateCampaignDto {
 
   @ApiPropertyOptional({ description: "Minutos de pausa entre lotes" })
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(1) @Max(240) batchPauseMin?: number | null;
+
+  @ApiPropertyOptional({ description: "Horario recomendado: inicio «HH:MM» de la franja de 3 horas (null = sin franja)" })
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @Matches(HHMM_RE, { message: "sendWindow debe ser HH:MM" }) sendWindow?: string | null;
 }
 
 export class ImportCampaignsDto {
@@ -273,6 +279,7 @@ export class UpdateCampaignDto {
   @IsOptional() @IsArray() items?: unknown[];
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(1) @Max(500) batchSize?: number | null;
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(1) @Max(240) batchPauseMin?: number | null;
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @Matches(HHMM_RE, { message: "sendWindow debe ser HH:MM" }) sendWindow?: string | null;
 }
 
 /** Line numbers 1–5, unique and sorted; undefined stays undefined (no change). */
@@ -383,7 +390,19 @@ export class CampaignsService {
       items: cleanItems(dto.items) as object[] | undefined,
       batchSize: dto.batchSize,
       batchPauseMin: dto.batchPauseMin,
+      sendWindow: dto.sendWindow,
     };
+  }
+
+  /** Other campaigns of the brand, as the slot check needs them. */
+  private async windowNeighbours(workspaceId: string, excludeId?: string) {
+    return this.prisma.campaign.findMany({
+      where: { workspaceSlug: workspaceId, ...(excludeId ? { id: { not: excludeId } } : {}) },
+      select: {
+        id: true, name: true, status: true, scheduleType: true, scheduleTimes: true,
+        scheduleAt: true, scheduleDays: true, sendWindow: true,
+      },
+    });
   }
 
   /**
@@ -412,6 +431,21 @@ export class CampaignsService {
     const initialStatus =
       CampaignsService.scheduledStatus(dto.status, dto.scheduleType, dto.scheduleAt, dto.scheduleTimes) ?? "borrador";
     const items = cleanItems(dto.items) ?? [];
+    const sendWindow = dto.sendWindow
+      ? checkSendWindow(
+          {
+            id: "",
+            name: dto.name,
+            status: initialStatus,
+            scheduleType: dto.scheduleType ?? "once",
+            scheduleTimes: dto.scheduleTimes ?? [],
+            scheduleAt: dto.scheduleAt,
+            scheduleDays: dto.scheduleDays ?? [],
+            sendWindow: dto.sendWindow,
+          },
+          await this.windowNeighbours(workspaceId),
+        )
+      : null;
     assertReadyToSchedule(initialStatus, {
       message: dto.message,
       attachments: dto.attachments,
@@ -452,6 +486,7 @@ export class CampaignsService {
         items: items as object[],
         batchSize: dto.batchSize ?? null,
         batchPauseMin: dto.batchPauseMin ?? null,
+        sendWindow,
       },
     });
     if (dto.targetGroups) await this.setTargets(workspaceId, created.id, dto.targetGroups);
@@ -504,6 +539,29 @@ export class CampaignsService {
         scheduleAt: dto.scheduleAt ?? existing.scheduleAt,
       });
     }
+    // The 3-hour slot is checked with the merged schedule (the update is partial).
+    const sendWindow = dto.sendWindow === undefined ? existing.sendWindow : dto.sendWindow;
+    const scheduleType = dto.scheduleType ?? existing.scheduleType;
+    const clearsWindow = sendWindow && scheduleType !== "daily" && scheduleType !== "weekly" && dto.sendWindow === undefined;
+    if (
+      sendWindow &&
+      !clearsWindow &&
+      (dto.sendWindow !== undefined || dto.scheduleTimes !== undefined || dto.scheduleDays !== undefined || dto.scheduleType !== undefined || dto.status !== undefined)
+    ) {
+      checkSendWindow(
+        {
+          id,
+          name: dto.name ?? existing.name,
+          status,
+          scheduleType,
+          scheduleTimes: dto.scheduleTimes ?? existing.scheduleTimes,
+          scheduleAt: dto.scheduleAt ?? existing.scheduleAt,
+          scheduleDays: dto.scheduleDays ?? existing.scheduleDays,
+          sendWindow,
+        },
+        await this.windowNeighbours(workspaceId, id),
+      );
+    }
     await this.prisma.campaign.update({
       where: { id },
       data: {
@@ -514,6 +572,8 @@ export class CampaignsService {
         nextRunAt: dto.nextRunAt ? new Date(dto.nextRunAt) : undefined,
         accent: dto.accent,
         ...this.scheduleData(dto),
+        // Switching to «una vez» drops the slot (it only applies to daily/weekly).
+        ...(clearsWindow ? { sendWindow: null } : {}),
       },
     });
     if (dto.targetGroups) await this.setTargets(workspaceId, id, dto.targetGroups);

@@ -1,3 +1,4 @@
+import * as React from "react";
 import { Bell, Menu, Plus, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -9,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { UserMenu } from "./user-menu";
 import { ThemeToggle } from "./theme-toggle";
 import { CommandPalette } from "./command-palette";
+import { BELL_EVENT } from "./notice-alerts";
+import { badgeCount } from "./mobile-tab-bar";
 
 export function Topbar() {
   const toggleNotifications = useUiStore((s) => s.toggleNotifications);
@@ -20,6 +23,13 @@ export function Topbar() {
   const ws = useWorkspace();
   const changelog = useChangelog();
   const unseen = changelog.data?.unseenCount ?? 0;
+  // The bell rings once when a new notice arrives.
+  const [ring, setRing] = React.useState(0);
+  React.useEffect(() => {
+    const on = () => setRing((n) => n + 1);
+    window.addEventListener(BELL_EVENT, on);
+    return () => window.removeEventListener(BELL_EVENT, on);
+  }, []);
 
   return (
     <header className="border-line bg-canvas/80 sticky top-0 z-20 flex h-[57px] items-center gap-3 border-b px-4 backdrop-blur">
@@ -66,14 +76,14 @@ export function Topbar() {
           title="Notificaciones"
           aria-label={unread > 0 ? `Notificaciones, ${unread} sin leer` : "Notificaciones"}
         >
-          <Bell className="size-[18px]" />
+          <Bell key={ring} className={cn("size-[18px]", ring > 0 && "nv-bell-ring")} />
           {unread > 0 ? (
             <span
               className={cn(
                 "bg-state-danger absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white",
               )}
             >
-              {unread}
+              {badgeCount(unread)}
             </span>
           ) : null}
         </button>

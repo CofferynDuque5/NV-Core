@@ -273,3 +273,74 @@
     break-inside: avoid;
   }
 }
+
+/* ── Phone layout ──────────────────────────────────────────────────────── */
+/* Page actions: one swipeable row (no scrollbar), buttons keep their size. */
+.nv-actions-row {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.nv-actions-row::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 639px) {
+  .nv-actions-row > *,
+  .nv-actions-row > div > * {
+    flex-shrink: 0;
+  }
+  .nv-actions-row > div {
+    flex-wrap: nowrap;
+  }
+  /* The main action (always the last button) comes first, so it's never off-screen. */
+  .nv-actions-row > :last-child,
+  .nv-actions-row > div:only-child > :last-child {
+    order: -1;
+  }
+  /* Tabs and filter chips scroll sideways instead of wrapping into rows. */
+  [role="tablist"] {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-width: 100%;
+  }
+  [role="tablist"]::-webkit-scrollbar {
+    display: none;
+  }
+  [role="tablist"] > * {
+    flex-shrink: 0;
+  }
+  /* 16 px inputs: iPhone doesn't zoom the page when one is tapped. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Room for the phone's bottom menu (and the home bar) under the content. */
+.nv-bottom-safe {
+  padding-bottom: calc(4.75rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 1024px) {
+  .nv-bottom-safe {
+    padding-bottom: 1.5rem;
+  }
+}
+
+/* A new notice slides in; the bell rings once. */
+@keyframes nv-bell {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(14deg); }
+  40% { transform: rotate(-12deg); }
+  60% { transform: rotate(8deg); }
+  80% { transform: rotate(-4deg); }
+}
+.nv-bell-ring {
+  animation: nv-bell 0.9s ease-in-out;
+  transform-origin: 50% 10%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-bell-ring {
+    animation: none;
+  }
+}

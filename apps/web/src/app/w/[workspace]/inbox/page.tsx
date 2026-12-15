@@ -9,6 +9,7 @@ import {
   type Conversation,
 } from "@nv/domain";
 import {
+  ArrowLeft,
   BookUser,
   Images,
   Paperclip,
@@ -217,6 +218,8 @@ export default function InboxPage() {
   // Opening a chat marks it as read (not in the read-only demo: it would only show an error).
   const openChat = (c: Conversation) => {
     setSelected(c.id);
+    // On a phone the chat replaces the list: start it at the top of the screen.
+    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 1023px)").matches) window.scrollTo(0, 0);
     if (c.unread > 0 && !demo) updateConv.mutate({ id: c.id, input: { unread: false } });
   };
 
@@ -298,8 +301,9 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <PageHeader
+        className={cn(active && "hidden lg:flex")}
         eyebrow="Conversaciones unificadas"
         title="Inbox"
         description="Todas tus conversaciones de WhatsApp, Instagram, Telegram y más, con asignación y etiquetas."
@@ -320,7 +324,8 @@ export default function InboxPage() {
         )}
       >
         {/* Conversation list + filters */}
-        <Panel className="flex max-h-[74vh] flex-col overflow-hidden">
+        {/* On a phone: the list OR the open chat, never both stacked. */}
+        <Panel className={cn("flex max-h-[74vh] flex-col overflow-hidden", active && "hidden lg:flex")}>
           <div className="border-line space-y-2 border-b p-3">
             <div className="relative">
               <Search className="text-ink-faint pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
@@ -563,7 +568,14 @@ export default function InboxPage() {
         </Panel>
 
         {/* Thread */}
-        <Panel className="flex h-[74vh] flex-col overflow-hidden">
+        <Panel
+          className={cn(
+            "flex flex-col overflow-hidden",
+            // Phone: the chat fills the screen between the top bar and the bottom menu.
+            "h-[calc(100dvh-57px-5.5rem-env(safe-area-inset-bottom))] lg:h-[74vh]",
+            !active && "hidden lg:flex",
+          )}
+        >
           {!active ? (
             <div className="flex flex-1 items-center justify-center">
               <EmptyState
@@ -575,6 +587,18 @@ export default function InboxPage() {
           ) : (
             <>
               <PanelHeader
+                leading={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="-ml-2 shrink-0 lg:hidden"
+                    aria-label="Volver a los chats"
+                    data-testid="inbox-back"
+                    onClick={() => setSelected(null)}
+                  >
+                    <ArrowLeft className="size-5" />
+                  </Button>
+                }
                 title={active.contactName}
                 description={[
                   CHANNELS[active.channel].name,
@@ -585,7 +609,7 @@ export default function InboxPage() {
                   .filter(Boolean)
                   .join(" · ")}
                 action={
-                  <div className="flex flex-wrap items-center justify-end gap-2">
+                  <div className="nv-actions-row -mx-1 flex w-[calc(100%+0.5rem)] flex-nowrap items-center gap-2 overflow-x-auto px-1 sm:mx-0 sm:w-auto sm:flex-wrap sm:justify-end sm:overflow-visible sm:px-0 [&>*]:shrink-0">
                     <Button
                       variant="ghost"
                       size="icon"
