@@ -349,6 +349,7 @@ export const emptyAdapters: Services = {
     list: () => delay([]),
     unreadCount: () => delay(0),
     markAllRead: () => delay({ updated: 0 }),
+    markRead: () => delay(undefined),
   },
   payments: {
     vesRate: async () => null,

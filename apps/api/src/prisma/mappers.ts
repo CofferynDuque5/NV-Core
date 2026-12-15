@@ -233,6 +233,7 @@ export const mapCampaign = (
   scheduleDays: c.scheduleDays ?? [],
   startDate: c.startDate ?? null,
   endDate: c.endDate ?? null,
+  sendWindow: c.sendWindow ?? null,
   attachments: (c.attachments as Campaign["attachments"]) ?? [],
   socialFormat: c.socialFormat ?? null,
   postToWaStatus: c.postToWaStatus ?? false,

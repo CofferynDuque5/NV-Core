@@ -4,6 +4,8 @@ import { Lock } from "lucide-react";
 
 import { Sidebar } from "./sidebar";
 import { MobileNav } from "./mobile-nav";
+import { MobileTabBar } from "./mobile-tab-bar";
+import { NoticeAlerts } from "./notice-alerts";
 import { Topbar } from "./topbar";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 import { NotificationsPanel } from "./notifications-panel";
@@ -95,6 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="contents print:hidden">
           <Sidebar onOpenSwitcher={() => setSwitcherOpen(true)} />
           <MobileNav onOpenSwitcher={() => setSwitcherOpen(true)} />
+          {routeSlug && !noAccess ? <MobileTabBar /> : null}
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -104,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <main
             id="main-content"
             tabIndex={-1}
-            className="min-w-0 flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8"
+            className="nv-bottom-safe min-w-0 flex-1 px-4 pt-5 outline-none sm:px-6 sm:pt-6 lg:px-8"
           >
             <div className="animate-fadein mx-auto w-full max-w-[1400px]">
               {noAccess ? (
@@ -153,6 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <WorkspaceSwitcher open={switcherOpen} onOpenChange={setSwitcherOpen} />
         <NotificationsPanel />
         <SendConfirmAlerts />
+        {isBackendConfigured() && authStatus === "authenticated" && routeSlug ? <NoticeAlerts /> : null}
         {isBackendConfigured() && authStatus === "authenticated" ? <InboxAlerts /> : null}
         <ComposeWizard />
         <EntityDrawer />

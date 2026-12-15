@@ -154,6 +154,8 @@ export interface Campaign {
   startDate?: string | null;
   /** daily/weekly → last day it sends ("YYYY-MM-DD", inclusive); then it completes. */
   endDate?: string | null;
+  /** «Horario recomendado»: start «HH:MM» of the campaign's own 3-hour slot of the day; null = none. */
+  sendWindow?: string | null;
   attachments?: CampaignAttachment[];
   /** IG format: "feed" | "reel" | "story" | "carousel". */
   socialFormat?: string | null;

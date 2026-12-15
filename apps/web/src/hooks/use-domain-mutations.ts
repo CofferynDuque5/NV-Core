@@ -1831,6 +1831,19 @@ export function useDecideSend() {
   });
 }
 
+/** Tapping a notice marks just that one as read. */
+export function useMarkNotificationRead() {
+  const svc = useServices();
+  const ws = useWorkspace();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => svc.notifications.markRead(ws.id, id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [ws.id, "notifications"] });
+    },
+  });
+}
+
 export function useMarkNotificationsRead() {
   const svc = useServices();
   const ws = useWorkspace();

@@ -1,20 +1,25 @@
 
-import { AlertTriangle, Bell, CheckCircle2, Info, XCircle } from "lucide-react";
+import * as React from "react";
+import { useNavigate } from "react-router-dom";
+import { AlertTriangle, Bell, CheckCircle2, ChevronRight, Info, XCircle } from "lucide-react";
 import { simplifyNotice, type Notification } from "@nv/domain";
 
 import { useUiStore } from "@/stores/ui-store";
 import { useNotifications } from "@/hooks/use-domain-data";
-import { useMarkNotificationsRead } from "@/hooks/use-domain-mutations";
+import { useMarkNotificationRead, useMarkNotificationsRead } from "@/hooks/use-domain-mutations";
+import { useWorkspace } from "@/hooks/use-workspace";
+import { groupNotices, noticeLink } from "@/lib/notices";
+import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/common/empty-state";
 import { ListSkeleton } from "@/components/common/skeletons";
 import { SendConfirmButtons } from "./send-confirm-buttons";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
-const TYPE_ICON: Record<Notification["type"], { icon: typeof Info; cls: string }> = {
-  info: { icon: Info, cls: "text-brand" },
-  success: { icon: CheckCircle2, cls: "text-state-success" },
-  warning: { icon: AlertTriangle, cls: "text-state-warning" },
-  error: { icon: XCircle, cls: "text-state-danger" },
+const TYPE_ICON: Record<Notification["type"], { icon: typeof Info; cls: string; bar: string; tile: string }> = {
+  info: { icon: Info, cls: "text-brand", bar: "bg-brand", tile: "bg-brand/15" },
+  success: { icon: CheckCircle2, cls: "text-state-success", bar: "bg-state-success", tile: "bg-state-success/15" },
+  warning: { icon: AlertTriangle, cls: "text-state-warning", bar: "bg-state-warning", tile: "bg-state-warning/15" },
+  error: { icon: XCircle, cls: "text-state-danger", bar: "bg-state-danger", tile: "bg-state-danger/15" },
 };
 
 /** "hace 5 min", "hace 3 h", "12 oct". */
@@ -33,14 +38,30 @@ export function NotificationsPanel() {
   const setOpen = useUiStore((s) => s.setNotificationsOpen);
   const query = useNotifications();
   const markRead = useMarkNotificationsRead();
+  const markOne = useMarkNotificationRead();
+  const navigate = useNavigate();
+  const ws = useWorkspace();
+  const [onlyUnread, setOnlyUnread] = React.useState(false);
 
   const items = query.data ?? [];
   const unread = items.filter((n) => !n.read).length;
   const hasUnread = unread > 0;
+  const shown = onlyUnread ? items.filter((n) => !n.read) : items;
+  const groups = groupNotices(shown);
+
+  /** Tapping a notice marks it read and, when it has a page, goes there. */
+  function openNotice(n: Notification) {
+    if (!n.read) markOne.mutate(n.id);
+    const to = noticeLink(n, ws.slug);
+    if (to) {
+      setOpen(false);
+      navigate(to);
+    }
+  }
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent side="right" className="sm:max-w-sm">
+      <SheetContent side="right" className="w-full sm:max-w-sm">
         <SheetHeader>
           {/* Room on the right for the sheet's close button. */}
           <div className="flex items-center justify-between gap-3 pr-8">
@@ -59,6 +80,27 @@ export function NotificationsPanel() {
               </button>
             ) : null}
           </div>
+          {items.length > 0 ? (
+            <div className="mt-3 inline-flex rounded-lg border border-line-soft p-0.5 text-xs" role="group" aria-label="Filtrar notificaciones">
+              {[
+                { v: false, label: "Todas" },
+                { v: true, label: `Sin leer${hasUnread ? ` (${unread})` : ""}` },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  aria-pressed={onlyUnread === o.v}
+                  onClick={() => setOnlyUnread(o.v)}
+                  className={cn(
+                    "rounded-md px-3 py-1 transition-colors",
+                    onlyUnread === o.v ? "bg-panel-raised text-ink" : "text-ink-muted hover:text-ink",
+                  )}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </SheetHeader>
         <SheetBody>
           {query.isLoading ? (
@@ -70,41 +112,89 @@ export function NotificationsPanel() {
               description="Revisa tu conexión y vuelve a abrir el panel."
               compact
             />
-          ) : items.length === 0 ? (
+          ) : shown.length === 0 ? (
             <EmptyState
               icon={Bell}
-              title="Sin notificaciones"
-              description="Cuando ocurra algo importante en tu workspace aparecerá aquí."
+              title={onlyUnread ? "Todo al día" : "Sin notificaciones"}
+              description={
+                onlyUnread
+                  ? "No tienes avisos sin leer."
+                  : "Cuando ocurra algo importante en tu workspace aparecerá aquí."
+              }
               compact
             />
           ) : (
-            <ul className="space-y-2">
-              {items.map((n) => {
-                const { icon: Icon, cls } = TYPE_ICON[n.type] ?? TYPE_ICON.info;
-                return (
-                  <li
-                    key={n.id}
-                    className={`nv-panel flex items-start gap-2.5 p-3 ${n.read ? "opacity-60" : "border-brand/30"}`}
-                  >
-                    <Icon className={`mt-0.5 size-4 shrink-0 ${cls}`} aria-hidden />
-                    <div className="min-w-0 flex-1">
-                      <div className="break-words text-sm font-medium text-ink">
-                        {n.title}
-                        {n.personal ? <span className="ml-1.5 text-[10px] uppercase text-brand">para ti</span> : null}
-                      </div>
-                      {n.meta ? <div className="break-words text-xs text-ink-muted">{simplifyNotice(n.meta)}</div> : null}
-                      {n.actions?.type === "campaign-confirm" ? (
-                        <div className="mt-2">
-                          <SendConfirmButtons action={n.actions} />
-                        </div>
-                      ) : null}
-                      <div className="mt-1 text-[11px] text-ink-faint">{ago(n.createdAt)}</div>
-                    </div>
-                    {!n.read ? <span className="mt-1.5 size-2 shrink-0 rounded-full bg-brand" aria-label="Sin leer" /> : null}
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-4">
+              {groups.map((g) => (
+                <section key={g.label} aria-label={g.label}>
+                  <h3 className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-faint">{g.label}</h3>
+                  <ul className="space-y-2">
+                    {g.items.map((n) => {
+                      const { icon: Icon, cls, bar, tile } = TYPE_ICON[n.type] ?? TYPE_ICON.info;
+                      // A notice with its own buttons («Confirmar envío») isn't a tap target itself.
+                      const hasButtons = n.actions?.type === "campaign-confirm";
+                      const link = hasButtons ? null : noticeLink(n, ws.slug);
+                      const interactive = !hasButtons && (Boolean(link) || !n.read);
+                      return (
+                        <li
+                          key={n.id}
+                          data-testid="notice-item"
+                          className={cn(
+                            "nv-panel animate-fadein relative overflow-hidden",
+                            n.read ? "opacity-70" : "border-line-bright",
+                          )}
+                        >
+                          {!n.read ? <span className={cn("absolute inset-y-0 left-0 w-1", bar)} aria-hidden /> : null}
+                          <div
+                            role={interactive ? "button" : undefined}
+                            aria-label={interactive ? (link ? `Abrir: ${n.title}` : `Marcar como leída: ${n.title}`) : undefined}
+                            tabIndex={interactive ? 0 : undefined}
+                            onClick={interactive ? () => openNotice(n) : undefined}
+                            onKeyDown={
+                              interactive
+                                ? (e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      openNotice(n);
+                                    }
+                                  }
+                                : undefined
+                            }
+                            className={cn(
+                              "flex items-start gap-3 p-3 pl-4",
+                              interactive && "cursor-pointer transition-colors hover:bg-panel-raised",
+                            )}
+                          >
+                            <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", tile)}>
+                              <Icon className={cn("size-4", cls)} aria-hidden />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="break-words text-sm font-medium text-ink">
+                                {n.title}
+                                {n.personal ? <span className="ml-1.5 text-[10px] uppercase text-brand">para ti</span> : null}
+                              </div>
+                              {n.meta ? (
+                                <div className="mt-0.5 break-words text-xs text-ink-muted">{simplifyNotice(n.meta)}</div>
+                              ) : null}
+                              <div className="mt-1 flex items-center gap-2 text-[11px] text-ink-faint">
+                                {ago(n.createdAt)}
+                                {!n.read ? <span className="font-medium text-brand">· nuevo</span> : null}
+                              </div>
+                            </div>
+                            {link ? <ChevronRight className="mt-2 size-4 shrink-0 text-ink-faint" aria-hidden /> : null}
+                          </div>
+                          {n.actions?.type === "campaign-confirm" ? (
+                            <div className="px-4 pb-3 pl-[3.75rem]">
+                              <SendConfirmButtons action={n.actions} />
+                            </div>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
           )}
         </SheetBody>
       </SheetContent>

@@ -42,6 +42,13 @@ describe("schedule helpers", () => {
     expect(scheduleLabel(c({ scheduleAt: null }))).toBe("Sin programar");
   });
 
+  it("scheduleLabel shows the recommended 3-hour slot", () => {
+    expect(
+      scheduleLabel(c({ scheduleType: "daily", scheduleTimes: ["19:00"], sendWindow: "19:00" })),
+    ).toBe("Diario · 7:00 PM · franja 7:00 PM–10:00 PM");
+    expect(scheduleLabel(c({ scheduleType: "once", scheduleAt: null, sendWindow: "19:00" }))).toBe("Sin programar");
+  });
+
   it("scheduleLabel lists multiple daily times", () => {
     expect(
       scheduleLabel(c({ scheduleType: "daily", scheduleTimes: ["08:00", "20:30"] })),

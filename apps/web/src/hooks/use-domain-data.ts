@@ -485,8 +485,10 @@ export function useNotifications() {
   return useQuery({
     queryKey: [ws.id, "notifications"],
     queryFn: () => svc.notifications.list(ws.id),
-    // The notice before a scheduled send must show up without reloading.
-    refetchInterval: 30_000,
+    // The notice before a scheduled send must show up without reloading, and
+    // new notices pop up (NoticeAlerts) even while the tab is in the background.
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: true,
   });
 }
 

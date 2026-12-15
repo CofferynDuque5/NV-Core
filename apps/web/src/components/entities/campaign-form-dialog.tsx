@@ -5,6 +5,7 @@ import {
   CURRENCY_LABEL,
   GROUP_COUNTRIES,
   campaignFooter,
+  effectiveHours,
   groupPostingProblems,
   mentionAllBlocker,
   messageMentionsAll,
@@ -51,6 +52,7 @@ import { AiFlyerButton } from "./ai-flyer-button";
 import { AttachmentRows, LibraryPickerButton } from "./attachment-tools";
 import { CampaignSenders, groupLineAllowed, useLineNames } from "./campaign-senders";
 import { CampaignItemsEditor } from "./campaign-items-editor";
+import { SendWindowField } from "./campaign-send-window";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrandTimeZone } from "@/components/common/brand-time-zone";
@@ -138,6 +140,8 @@ export function CampaignFormDialog({
   const [scheduleDays, setScheduleDays] = React.useState<number[]>([]);
   const [startDate, setStartDate] = React.useState(""); // daily/weekly → "YYYY-MM-DD"
   const [endDate, setEndDate] = React.useState("");
+  // «Horario recomendado»: start of the campaign's own 3-hour slot (null = none).
+  const [sendWindow, setSendWindow] = React.useState<string | null>(null);
   const [targetGroups, setTargetGroups] = React.useState<string[]>([]);
   const [groupQuery, setGroupQuery] = React.useState("");
   const [groupCategory, setGroupCategory] = React.useState("");
@@ -185,6 +189,7 @@ export function CampaignFormDialog({
     setScheduleDays(campaign?.scheduleDays ?? []);
     setStartDate(campaign?.startDate ?? "");
     setEndDate(campaign?.endDate ?? "");
+    setSendWindow(campaign?.sendWindow ?? null);
     setTargetGroups(campaign?.targetGroups ?? []);
     setFb(campaign?.channels?.includes("fb") ?? false);
     setIg(campaign?.channels?.includes("ig") ?? false);
@@ -338,6 +343,7 @@ export function CampaignFormDialog({
       // «Desde / hasta» only applies to daily/weekly; null clears it.
       startDate: scheduleType === "once" ? null : startDate || null,
       endDate: scheduleType === "once" ? null : endDate || null,
+      sendWindow: scheduleType === "once" ? null : sendWindow,
       targetGroups,
       attachments,
       socialFormat: ig ? socialFormat : undefined,
@@ -795,6 +801,19 @@ export function CampaignFormDialog({
                       ))}
                     </div>
                   ) : null}
+                  <SendWindowField
+                    value={sendWindow}
+                    times={scheduleTimes}
+                    days={scheduleType === "weekly" ? scheduleDays : [0, 1, 2, 3, 4, 5, 6]}
+                    others={allCampaigns.data?.items ?? []}
+                    excludeId={campaign?.id ?? null}
+                    hours={effectiveHours({}, sendSettings.data ?? {})}
+                    onChange={(w, t) => {
+                      setSendWindow(w);
+                      setScheduleTimes(t);
+                    }}
+                  />
+                  {sendWindow ? null : (
                   <div className="space-y-1.5">
                     <Label className="text-ink-muted text-xs">
                       Horas de envío (puedes agregar varias)
@@ -838,6 +857,7 @@ export function CampaignFormDialog({
                       </p>
                     )}
                   </div>
+                  )}
                   <div className="space-y-1.5" data-testid="campaign-date-range">
                     <Label className="text-ink-muted text-xs">
                       Publicar solo entre estas fechas (opcional)

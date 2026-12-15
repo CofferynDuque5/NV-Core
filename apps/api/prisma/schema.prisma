@@ -440,6 +440,9 @@ model Campaign {
   /// the server's calendar day like the HH:MM times). Null = no limit.
   startDate          String?
   endDate            String?
+  /// «Horario recomendado»: start «HH:MM» of the campaign's own 3-hour slot of
+  /// the day (daily/weekly). Slots of one brand never overlap. Null = none.
+  sendWindow         String?
   /// Uploaded media descriptors [{ path, filename, mime, kind, url }]. First is
   /// used for WhatsApp; all are used for IG carousel.
   attachments        Json           @default("[]")
