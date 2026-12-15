@@ -1463,3 +1463,55 @@ export interface AdminActivity {
   /** Wrong password tries on real accounts in the period. */
   failedLogins: number;
 }
+
+/** «NV Publicador»: the networks the free-tools n8n flows publish to. */
+export type PublisherNetwork = "facebook" | "instagram" | "tiktok";
+
+/**
+ * propuesta → waiting for the brand; aprobada → n8n is publishing;
+ * descartada / vencida (nobody answered in time) → not published;
+ * publicada / parcial / fallida → n8n reported the networks' results.
+ */
+export type PublisherStatus =
+  | "propuesta"
+  | "aprobada"
+  | "descartada"
+  | "vencida"
+  | "publicada"
+  | "parcial"
+  | "fallida";
+
+export interface PublisherResult {
+  ok: boolean;
+  link: string | null;
+  error: string | null;
+  at: string;
+}
+
+export interface PublisherItem {
+  id: string;
+  /** «facebook-instagram» or «tiktok» (which n8n flow sent it). */
+  flow: string;
+  name: string;
+  url: string;
+  text: string;
+  report: string | null;
+  imageUrl: string | null;
+  networks: PublisherNetwork[];
+  status: PublisherStatus;
+  results: Partial<Record<PublisherNetwork, PublisherResult>>;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Whether n8n can talk to the panel, and since when. */
+export interface PublisherSetup {
+  hasKey: boolean;
+  /** Last 4 characters of the key. */
+  keyHint: string | null;
+  keyCreatedAt: string | null;
+  lastUsedAt: string | null;
+}

@@ -154,6 +154,13 @@ export const emptyAdapters: Services = {
     update: () => notAvailable(),
     remove: () => notAvailable(),
   },
+  publisher: {
+    list: () => delay([]),
+    decide: () => notAvailable(),
+    setup: () => delay({ hasKey: false, keyHint: null, keyCreatedAt: null, lastUsedAt: null }),
+    newKey: () => notAvailable(),
+    removeKey: () => notAvailable(),
+  },
   sampleData: {
     summary: () => delay({ present: false, counts: { contacts: 0, segments: 0, forms: 0, funnels: 0, sequences: 0, affiliates: 0, automations: 0 } }),
     remove: () => notAvailable(),

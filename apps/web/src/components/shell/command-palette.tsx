@@ -620,6 +620,12 @@ export function CommandPalette() {
         description: "Resumen de la semana y lo que necesita atención",
       },
       {
+        module: "publicador",
+        label: "NV Publicador",
+        icon: "Radio",
+        description: "Aprueba lo que tu n8n propone publicar en Facebook, Instagram y TikTok",
+      },
+      {
         module: "plan",
         label: "Mi plan",
         icon: "BadgeDollarSign",

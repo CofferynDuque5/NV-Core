@@ -1281,3 +1281,46 @@ model AppKey {
   value     String
   createdAt DateTime @default(now())
 }
+
+/// «NV Publicador»: what the brand's n8n free-tools flow (Facebook, Instagram,
+/// TikTok) proposes to publish, the brand's decision and the result per network.
+model PublisherItem {
+  id            String    @id @default(cuid())
+  workspaceSlug String
+  /// Which n8n flow sent it: «facebook-instagram» or «tiktok».
+  flow          String
+  /// n8n's dedupe key for the tool (so the same tool is one row per flow).
+  key           String
+  name          String
+  url           String
+  text          String
+  /// The check report n8n wrote (license, page alive, AI review…).
+  report        String?
+  imageUrl      String?
+  /// Networks it will go to: facebook | instagram | tiktok.
+  networks      String[]  @default([])
+  /// propuesta | aprobada | descartada | vencida | publicada | parcial | fallida
+  status        String    @default("propuesta")
+  /// { facebook: { ok, link, error, at } … }
+  results       Json      @default("{}")
+  decidedBy     String?
+  decidedAt     DateTime?
+  /// After this a proposal nobody answered counts as «vencida».
+  expiresAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([workspaceSlug, flow, key])
+  @@index([workspaceSlug, status, createdAt])
+}
+
+/// The brand's key for n8n to talk to «NV Publicador» (only its SHA-256 is kept).
+model PublisherKey {
+  workspaceSlug String    @id
+  hash          String    @unique
+  /// Last 4 characters, to recognise it in the panel.
+  hint          String
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+  lastUsedAt    DateTime?
+}

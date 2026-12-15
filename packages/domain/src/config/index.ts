@@ -20,3 +20,4 @@ export * from "./send-hours";
 export * from "./group-lock";
 export * from "./mention-all";
 export * from "./campaign-window";
+export * from "./publisher";

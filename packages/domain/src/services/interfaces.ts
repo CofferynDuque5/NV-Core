@@ -1,5 +1,7 @@
 import type {
   Product,
+  PublisherItem,
+  PublisherSetup,
   AccessOverview,
   SampleDataSummary,
   BrandLinks,
@@ -1045,6 +1047,15 @@ export interface ProductService {
   remove(workspaceId: string, id: string): Promise<void>;
 }
 
+export interface PublisherService {
+  list(workspaceId: string): Promise<PublisherItem[]>;
+  decide(workspaceId: string, id: string, decision: "aprobar" | "descartar"): Promise<PublisherItem>;
+  setup(workspaceId: string): Promise<PublisherSetup>;
+  /** A new key for n8n (replaces the old one); shown only this once. */
+  newKey(workspaceId: string): Promise<{ key: string; setup: PublisherSetup }>;
+  removeKey(workspaceId: string): Promise<PublisherSetup>;
+}
+
 export interface WhatsappStatus {
   status: "disconnected" | "connecting" | "qr" | "connected";
   provider: "baileys";
@@ -1305,5 +1316,6 @@ export interface Services {
   sampleData: SampleDataService;
   brandLinks: BrandLinksService;
   products: ProductService;
+  publisher: PublisherService;
   push: PushService;
 }
