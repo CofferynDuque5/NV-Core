@@ -22,6 +22,7 @@ const EXTRA: Record<string, string> = {
   cobros: "Cobros",
   plan: "Mi plan",
   informes: "Informe semanal",
+  publicador: "NV Publicador",
   tareas: "Tareas",
   historial: "Historial",
   ayuda: "Ayuda",

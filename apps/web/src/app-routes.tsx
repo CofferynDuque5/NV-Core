@@ -58,6 +58,7 @@ const NovedadesPage = React.lazy(() => import("@/app/w/[workspace]/novedades/pag
 const EstadoPage = React.lazy(() => import("@/app/w/[workspace]/estado/page"));
 const PerfilPage = React.lazy(() => import("@/app/w/[workspace]/perfil/page"));
 const TiendaPage = React.lazy(() => import("@/app/w/[workspace]/tienda/page"));
+const PublicadorPage = React.lazy(() => import("@/app/w/[workspace]/publicador/page"));
 
 function RouteFallback() {
   return (
@@ -190,6 +191,14 @@ export function AppRoutes() {
           element={
             <WorkspacePage>
               <DashboardPage />
+            </WorkspacePage>
+          }
+        />
+        <Route
+          path="/w/:workspace/publicador"
+          element={
+            <WorkspacePage>
+              <PublicadorPage />
             </WorkspacePage>
           }
         />

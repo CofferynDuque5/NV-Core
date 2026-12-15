@@ -1,6 +1,8 @@
 import type {
   ContactFieldDef,
   Product,
+  PublisherItem,
+  PublisherSetup,
   AccessOverview,
   SampleDataSummary,
   BrandLinks,
@@ -283,6 +285,14 @@ export function createHttpAdapters(opts: HttpAdapterOptions): Services {
       unsubscribe: (endpoint) => del<{ ok: true }>(`/push/subscribe`, { endpoint }),
       devices: () => get<{ devices: { device: string | null; createdAt: string }[] }>(`/push/devices`),
       test: () => post<{ sent: number }>(`/push/test`, {}),
+    },
+    publisher: {
+      list: (id) => get<PublisherItem[]>(`${ws(id)}/publisher`),
+      decide: (id, itemId, decision) =>
+        post<PublisherItem>(`${ws(id)}/publisher/${encodeURIComponent(itemId)}/decision`, { decision }),
+      setup: (id) => get<PublisherSetup>(`${ws(id)}/publisher/setup`),
+      newKey: (id) => post<{ key: string; setup: PublisherSetup }>(`${ws(id)}/publisher/key`, {}),
+      removeKey: (id) => del<PublisherSetup>(`${ws(id)}/publisher/key`),
     },
     products: {
       list: (id) => get<Product[]>(`${ws(id)}/products`),

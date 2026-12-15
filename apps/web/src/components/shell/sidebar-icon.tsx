@@ -19,6 +19,7 @@ import {
   LifeBuoy,
   Megaphone,
   Plug,
+  Radio,
   Send,
   Settings,
   ShoppingBag,
@@ -52,6 +53,7 @@ const MAP: Record<string, LucideIcon> = {
   BarChart3,
   Store,
   Plug,
+  Radio,
   Send,
   Settings,
   ShoppingBag,
@@ -81,7 +83,10 @@ export const EXTRA_NAV_ITEMS: Record<string, NavRenderItem[]> = {
     { module: "cobros", label: "Cobros", icon: "BadgeDollarSign" },
     { module: "historial", label: "Historial", icon: "History" },
   ],
-  "AUTOMATIZACIÓN": [{ module: "informes", label: "Informe semanal", icon: "FileBarChart" }],
+  "AUTOMATIZACIÓN": [
+    { module: "publicador", label: "NV Publicador", icon: "Radio" },
+    { module: "informes", label: "Informe semanal", icon: "FileBarChart" },
+  ],
   SISTEMA: [
     { module: "plan", label: "Mi plan", icon: "Crown" },
     { module: "ayuda", label: "Centro de ayuda", icon: "LifeBuoy" },

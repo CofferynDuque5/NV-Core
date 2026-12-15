@@ -7,6 +7,7 @@ import type { Notification } from "@nv/domain";
 export function noticeLink(n: Pick<Notification, "title">, slug: string): string | null {
   const t = n.title.toLowerCase();
   const to = (m: string) => `/w/${slug}/${m}`;
+  if (/^nv publicador/.test(t)) return to("publicador");
   if (/^campaña|campañas?\b/.test(t)) return to("campanas");
   if (/cobro|pago/.test(t)) return to("cobros");
   if (/^whatsapp|^telegram|desconect|conexi/.test(t)) return to("conexiones");

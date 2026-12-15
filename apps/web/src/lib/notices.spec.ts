@@ -21,6 +21,8 @@ describe("noticeLink", () => {
     expect(noticeLink({ title: "Te asignaron una tarea: Post" }, "m")).toBe("/w/m/tareas");
     expect(noticeLink({ title: "Informe semanal listo" }, "m")).toBe("/w/m/informes");
     expect(noticeLink({ title: "Baja solicitada: Ana" }, "m")).toBe("/w/m/contactos");
+    expect(noticeLink({ title: "NV Publicador: nueva propuesta «Notas»" }, "m")).toBe("/w/m/publicador");
+    expect(noticeLink({ title: "NV Publicador: no se publicó «Notas» en TikTok" }, "m")).toBe("/w/m/publicador");
     expect(noticeLink({ title: "Bienvenido" }, "m")).toBeNull();
   });
 });
